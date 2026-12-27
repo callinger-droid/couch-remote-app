@@ -138,6 +138,41 @@ const sum = (list, key) => list.reduce((a, m) => a + m[key], 0);
   ok('double-tap and slide drags', order === 'c,d,u' && p.sent('m').length > 0, order);
 }
 
+// ---------- pointer precision ----------
+{
+  const p = page({ speed: 1 });
+  p.touch(1, 100, 100); p.slide([1], 1, 0, 40); p.lift(1);            // 40 px, slowly
+  const slow = sum(p.sent('m'), 'dx');
+  ok('slow movement is finer than the finger', slow > 15 && slow < 34, 'moved ' + slow);
+
+  p.clear(); p.world.now += 1000;
+  p.touch(1, 100, 100); p.slide([1], 20, 0, 10); p.lift(1);           // 200 px, fast
+  const fast = sum(p.sent('m'), 'dx');
+  ok('fast swipes travel further than the finger', fast > 300, 'moved ' + fast);
+
+  // Touch reports that arrive unevenly (same distance, jittery timing) barely change the result.
+  const run = (gaps) => {
+    const q = page({ speed: 1 });
+    q.touch(1, 100, 100);
+    let x = 100;
+    for (const gap of gaps) { q.world.now += gap; x += 8; q.move({ 1: [x, 100] }); q.frame(); }
+    q.lift(1);
+    return sum(q.sent('m'), 'dx');
+  };
+  const even = run(Array(24).fill(16));
+  const jittery = run(Array(12).fill([6, 26]).flat());
+  ok('uneven touch timing barely changes the distance', Math.abs(jittery - even) / even < 0.08, `even ${even.toFixed(1)} jittery ${jittery.toFixed(1)}`);
+
+  p.clear(); p.world.now += 1000;
+  p.touch(1, 100, 100); p.world.now += 400;                            // rest, then nudge 3 px
+  p.slide([1], 1, 0, 3); p.lift(1);
+  ok('a small nudge after resting moves the pointer', sum(p.sent('m'), 'dx') > 1 && p.sent('c').length === 0, JSON.stringify(p.world.sent));
+
+  p.clear(); p.world.now += 1000;
+  p.touch(1, 100, 100); p.world.now += 30; p.move({ 1: [102, 101] }); p.world.now += 30; p.lift(1);
+  ok('a tap with a little wobble is still a click', p.sent('c').length === 1 && p.sent('m').length === 0, JSON.stringify(p.world.sent));
+}
+
 // ---------- scrolling coasts after a flick ----------
 {
   const p = page();

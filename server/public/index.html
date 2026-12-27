@@ -437,6 +437,7 @@
       G = {
         t0: e.timeStamp, lastT: e.timeStamp, max: n, moved: false, travel: 0, drag: false,
         scrolled: -1e9, vx: 0, vy: 0,      // last scroll time and smoothed scroll speed
+        speed: 0,                          // smoothed pointer speed
         armed: n === 1 && e.timeStamp - lastTapAt < 320,   // second touch right after a tap = drag
         x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY,
       };
@@ -464,15 +465,21 @@
     const n = e.targetTouches.length;
 
     if (n === 1 && G.max === 1) {
+      const speed = Math.hypot(dx, dy) / dt;                 // px per ms
       if (!G.moved) {
         G.travel += Math.hypot(dx, dy);
-        if (G.travel < 7) return;          // ignore finger wobble so taps stay taps
+        // Ignore finger wobble so taps stay taps. A finger that has rested too long to be
+        // a tap is clearly positioning the pointer, so from then on every bit of movement counts.
+        if (G.travel < 6 && (G.armed || e.timeStamp - G.t0 < 300)) return;
         G.moved = true;
+        G.speed = speed;
         if (G.armed) { G.drag = true; send({ t: 'd', b: 0, single: true }); pad.classList.add('drag'); }
-        return;
       }
-      const speed = Math.hypot(dx, dy) / dt;                 // px per ms
-      const gain = cfg.speed * (1 + 0.9 * Math.min(speed, 3)); // faster swipes travel further
+      // Finger speed averaged over the last few moments: one late or early touch report
+      // no longer makes the pointer lurch.
+      G.speed += (1 - Math.exp(-dt / 30)) * (speed - G.speed);
+      // Slow movement is finer than the finger (for small targets); fast swipes travel further.
+      const gain = cfg.speed * (0.6 + 1.3 * Math.min(G.speed, 2.4));
       mx += dx * gain; my += dy * gain;
       queue();
     } else if (n === 2) {
