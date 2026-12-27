@@ -21,7 +21,8 @@ let server, fromServer = [];
 function startServer() {
   fromServer = [];
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'server.js')], {
-    env: { ...process.env, PORT: String(PORT), COUCH_DATA_DIR: dataDir },
+    // Short timeouts so the "gone quiet" checks below don't take long.
+    env: { ...process.env, PORT: String(PORT), COUCH_DATA_DIR: dataDir, COUCH_HELLO_MS: '1500', COUCH_IDLE_MS: '1500' },
     stdio: ['pipe', 'pipe', 'ignore'],
   });
   let buf = '';
@@ -173,6 +174,32 @@ const identity = () => ({ id: crypto.randomBytes(16).toString('hex'), key: crypt
     let data = ''; s.on('data', (x) => (data += x)); s.on('close', () => res(data)); setTimeout(() => { s.destroy(); res(data); }, 500);
   });
   ok('other websites are refused', raw.startsWith('HTTP/1.1 403'));
+
+  // Connections that go quiet are dropped; ones that keep pinging are kept.
+  const silent = await phone();                    // connects, never says hello
+  const waiting = await phone();                   // pings while it waits, like the pairing screen
+  const beat = setInterval(() => { if (waiting.readyState === 1) waiting.say({ t: 'ping' }); }, 300);
+  await sleep(3000);
+  ok('a connection that never says hello is dropped', silent.readyState === 3);
+  ok('a connection that keeps pinging is kept', waiting.readyState === 1 && waiting.msgs.at(-1)?.t === 'pong');
+  clearInterval(beat);
+  waiting.close();
+
+  // An approved phone that stops pinging (left the Wi-Fi mid-drag) is let go and its buttons released.
+  toServer({ t: 'forget' });
+  await sleep(100);
+  const gone = identity();
+  const g = await phone();
+  g.say({ t: 'hello', ...gone });
+  await sleep(100);
+  toServer({ t: 'pair-result', id: gone.id, allow: true });
+  await sleep(100);
+  g.say({ t: 'ping' });
+  g.say({ t: 'd', b: 0 });
+  await sleep(100);
+  ok('approved phone is in', g.msgs.some((m) => m.t === 'ok') && last('status').clients === 1);
+  await sleep(3000);
+  ok('a phone that goes quiet is dropped and its buttons released', g.readyState === 3 && input().at(-1)?.t === 'release' && last('status').clients === 0, JSON.stringify(input().at(-1)));
 
   server.stdin.end();
   await sleep(200);

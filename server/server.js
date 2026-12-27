@@ -25,6 +25,11 @@ const MODS = new Set(['cmd', 'opt', 'ctrl', 'shift', 'fn']);
 const MEDIA = new Set(['play', 'next', 'prev', 'volup', 'voldown', 'mute']);
 const DENY_COOLDOWN_MS = 60_000;       // after "Don't Allow", that phone's address waits this long
 const MAX_DEVICES = 20;
+const MAX_CLIENTS = 8;
+// Connections that go quiet are dropped, so a phone that left the Wi-Fi can't hold a
+// slot (or a mouse button) forever. The phone page sends a ping every 2 seconds.
+const HELLO_MS = Number(process.env.COUCH_HELLO_MS) || 5_000;    // time to say hello after connecting
+const IDLE_MS = Number(process.env.COUCH_IDLE_MS) || 10_000;     // longest silence from a phone that pings
 
 const log = (...a) => console.error(new Date().toISOString(), ...a);
 const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
@@ -106,11 +111,16 @@ class Client {
     this.ip = ip;
     this.label = label;
     this.authed = false;
+    this.greeted = false;          // has sent a well-formed hello
+    this.pings = false;            // page new enough to send pings (older pages don't)
+    this.since = Date.now();
+    this.heard = this.since;       // last time anything arrived from this phone
     this.buf = Buffer.alloc(0);
     this.parts = [];
     this.partsLen = 0;
     clients.add(this);
     socket.setNoDelay(true);
+    socket.setKeepAlive(true, 5000);
     socket.on('data', (chunk) => this.onData(chunk));
     socket.on('error', () => {});
     socket.on('close', () => {
@@ -136,7 +146,17 @@ class Client {
 
   send(obj) { this.frame(0x1, Buffer.from(JSON.stringify(obj))); }
 
+  // Checked once a second: has this connection gone quiet for too long?
+  stale(now) {
+    if (this.pings) return now - this.heard > IDLE_MS;
+    if (!this.greeted) return now - this.since > HELLO_MS;
+    // A page from before pings existed: keep it while it is in use or waiting for Allow.
+    if (this.authed || (pending && pending.client === this)) return false;
+    return now - this.heard > IDLE_MS;
+  }
+
   onData(chunk) {
+    this.heard = Date.now();
     this.buf = this.buf.length ? Buffer.concat([this.buf, chunk]) : chunk;
     while (this.buf.length >= 2) {
       const fin = (this.buf[0] & 0x80) !== 0;
@@ -187,6 +207,7 @@ class Client {
     const id = String(msg.id || '');
     const key = String(msg.key || '');
     if (!/^[a-f0-9]{32}$/.test(id) || !/^[a-f0-9]{64}$/.test(key)) return this.send({ t: 'denied', wait: 0 });
+    this.greeted = true;
     const hash = sha256(key);
 
     const known = devices[id];
@@ -215,6 +236,7 @@ class Client {
   }
 
   onMessage(msg) {
+    if (msg.t === 'ping') { this.pings = true; return this.send({ t: 'pong' }); }
     if (!this.authed) {
       if (msg.t === 'hello') this.hello(msg);
       return;
@@ -244,7 +266,6 @@ class Client {
           execFile('/usr/bin/open', ['-a', 'Mission Control'], () => {});
         }
         break;
-      case 'ping': this.send({ t: 'pong' }); break;
       default: break;
     }
   }
@@ -258,7 +279,7 @@ server.on('upgrade', (req, socket) => {
   if (req.headers.origin) {
     try { originOk = new URL(req.headers.origin).host === req.headers.host; } catch { originOk = false; }
   }
-  if (pathname !== '/ws' || !key || !originOk || clients.size >= 8) {
+  if (pathname !== '/ws' || !key || !originOk || clients.size >= MAX_CLIENTS) {
     socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
     return socket.destroy();
   }
@@ -272,6 +293,15 @@ server.on('upgrade', (req, socket) => {
   const ip = (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   new Client(socket, ip, deviceLabel(req.headers['user-agent']));
 });
+
+setInterval(() => {
+  const now = Date.now();
+  for (const c of clients) {
+    if (!c.stale(now)) continue;
+    if (c.authed) log('phone went quiet, dropping', c.ip);
+    c.close();
+  }
+}, 1000).unref();
 
 // ---------- messages from the Mac app ----------
 

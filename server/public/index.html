@@ -271,6 +271,9 @@
 
   // ---------- connection ----------
   let ws = null, authed = false, retry = 0, hostName = '', busyTimer = 0;
+  let heardAt = 0;           // when the Mac last said anything on this connection
+  const PING_MS = 2000;      // how often we check the Mac is still there
+  const QUIET_MS = 5000;     // silence longer than this means the connection is dead
 
   function setStatus(state, text) {
     $('#status').className = state;
@@ -286,8 +289,14 @@
     setStatus('', 'Connecting…');
     const sock = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
     ws = sock;
-    sock.onopen = () => { retry = 0; hello(); };
+    heardAt = Date.now();    // counts from the start of this attempt
+    sock.onopen = () => {
+      if (ws !== sock) { sock.close(); return; }
+      retry = 0; heardAt = Date.now(); hello();
+    };
     sock.onmessage = (ev) => {
+      if (ws !== sock) return;
+      heardAt = Date.now();
       let m;
       try { m = JSON.parse(ev.data); } catch { return; }
       onServer(m);
@@ -305,6 +314,27 @@
   function send(o) {
     if (authed && ws && ws.readyState === 1) ws.send(JSON.stringify(o));
   }
+
+  // A connection can die without telling us (Wi-Fi dropped, the Mac slept). Abandon it
+  // and start again instead of showing "Connected" while nothing gets through.
+  function reconnect() {
+    const old = ws;
+    ws = null;
+    authed = false;
+    clearTimeout(busyTimer);
+    if (old) { try { old.close(); } catch {} }
+    retry = 0;
+    connect();
+  }
+  setInterval(() => {
+    if (!ws || document.visibilityState !== 'visible') return;
+    if (ws.readyState === 1) {
+      if (Date.now() - heardAt > QUIET_MS) return reconnect();
+      ws.send('{"t":"ping"}');
+    } else if (ws.readyState === 0 && Date.now() - heardAt > QUIET_MS * 2) {
+      reconnect();           // stuck trying to connect
+    }
+  }, PING_MS);
 
   function onServer(m) {
     if (m.t === 'ok') {
@@ -633,7 +663,11 @@
 
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') { retry = 0; connect(); wake(); }
+    if (document.visibilityState !== 'visible') return;
+    // While the page was in the background its timers were paused, so the Mac may have let go.
+    if (ws && ws.readyState === 1 && Date.now() - heardAt > PING_MS * 2) reconnect();
+    else { retry = 0; connect(); }
+    wake();
   });
 
   if (store.get('hinted', false)) $('#hint').classList.add('gone');
