@@ -138,35 +138,33 @@ const sum = (list, key) => list.reduce((a, m) => a + m[key], 0);
   ok('double-tap and slide drags', order === 'c,d,u' && p.sent('m').length > 0, order);
 }
 
-// ---------- pointer precision ----------
+// ---------- pointer feel ----------
 {
-  const p = page({ speed: 1 });
-  p.touch(1, 100, 100); p.slide([1], 1, 0, 40); p.lift(1);            // 40 px, slowly
-  const slow = sum(p.sent('m'), 'dx');
-  ok('slow movement is finer than the finger', slow > 15 && slow < 34, 'moved ' + slow);
-
-  p.clear(); p.world.now += 1000;
-  p.touch(1, 100, 100); p.slide([1], 20, 0, 10); p.lift(1);           // 200 px, fast
-  const fast = sum(p.sent('m'), 'dx');
-  ok('fast swipes travel further than the finger', fast > 300, 'moved ' + fast);
-
-  // Touch reports that arrive unevenly (same distance, jittery timing) barely change the result.
-  const run = (gaps) => {
-    const q = page({ speed: 1 });
-    q.touch(1, 100, 100);
-    let x = 100;
-    for (const gap of gaps) { q.world.now += gap; x += 8; q.move({ 1: [x, 100] }); q.frame(); }
-    q.lift(1);
-    return sum(q.sent('m'), 'dx');
+  // The same finger stroke through the original formula, worked out here independently:
+  // the first 7 px (and the report that crosses it) are ignored, then each report moves the
+  // pointer by  distance x speed setting x (1 + 0.9 x finger speed in px/ms, capped at 3).
+  const original = (steps, px, gapMs, speedSetting) => {
+    let travel = 0, moved = false, out = 0;
+    for (let i = 0; i < steps; i++) {
+      if (!moved) { travel += px; if (travel >= 7) moved = true; continue; }
+      out += +(px * speedSetting * (1 + 0.9 * Math.min(px / gapMs, 3))).toFixed(2);
+    }
+    return out;
   };
-  const even = run(Array(24).fill(16));
-  const jittery = run(Array(12).fill([6, 26]).flat());
-  ok('uneven touch timing barely changes the distance', Math.abs(jittery - even) / even < 0.08, `even ${even.toFixed(1)} jittery ${jittery.toFixed(1)}`);
+  for (const [name, px, steps] of [['slow', 1, 40], ['medium', 6, 20], ['fast', 20, 10]]) {
+    const p = page();                                                  // default settings
+    p.touch(1, 100, 100); p.slide([1], px, 0, steps); p.lift(1);
+    const got = sum(p.sent('m'), 'dx'), want = original(steps, px, 16, 1.4);
+    ok(`default pointer feel matches the original (${name} stroke)`, Math.abs(got - want) < 0.01, `got ${got} want ${want}`);
+  }
 
+  const p = page({ speed: 1, accel: 0 });
+  p.touch(1, 100, 100); p.slide([1], 1, 0, 47); p.lift(1);            // 40 px counted, slowly
+  const slow = sum(p.sent('m'), 'dx');
   p.clear(); p.world.now += 1000;
-  p.touch(1, 100, 100); p.world.now += 400;                            // rest, then nudge 3 px
-  p.slide([1], 1, 0, 3); p.lift(1);
-  ok('a small nudge after resting moves the pointer', sum(p.sent('m'), 'dx') > 1 && p.sent('c').length === 0, JSON.stringify(p.world.sent));
+  p.touch(1, 100, 100); p.slide([1], 20, 0, 3); p.lift(1);            // 40 px counted, fast
+  const fast = sum(p.sent('m'), 'dx');
+  ok('with acceleration at zero the pointer moves the same distance at any speed', Math.abs(slow - 40) < 0.01 && Math.abs(fast - 40) < 0.01, `slow ${slow} fast ${fast}`);
 
   p.clear(); p.world.now += 1000;
   p.touch(1, 100, 100); p.world.now += 30; p.move({ 1: [102, 101] }); p.world.now += 30; p.lift(1);

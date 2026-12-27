@@ -53,6 +53,9 @@ Both devices need to be on the same Wi-Fi (or the Mac on the phone's hotspot).
 | Three-finger swipe down | The current app's windows (presses Ctrl and Down) |
 
 Pinch and the three-finger swipes can be switched off in the phone's Settings tab.
+Pointer speed and Pointer acceleration are sliders in the same tab. Acceleration is how much further
+a fast swipe travels than a slow one; turn it down for a steadier, more predictable pointer
+(at zero the pointer always moves the same distance for the same finger movement).
 The swipes rely on the Mac's standard shortcuts under
 System Settings > Keyboard > Keyboard Shortcuts > Mission Control; if you have changed those, the swipes follow suit or stop working.
 
