@@ -56,6 +56,13 @@ const identity = () => ({ id: crypto.randomBytes(16).toString('hex'), key: crypt
   for (const p of ['/', '/manifest.json', '/icon.png']) ok('GET ' + p, (await fetch(`http://127.0.0.1:${PORT}${p}`)).status === 200);
   for (const p of ['/server.js', '/.data/devices.json', '/../server.js']) ok('blocked ' + p, (await fetch(`http://127.0.0.1:${PORT}${p}`)).status === 404);
 
+  // A nonsense request must not stop the server.
+  await new Promise((res) => {
+    const s = net.connect(PORT, '127.0.0.1', () => s.write(`GET // HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\nConnection: close\r\n\r\n`));
+    s.on('data', () => {}); s.on('close', res); s.on('error', res); setTimeout(() => { s.destroy(); res(); }, 500);
+  });
+  ok('server survives a malformed request', server.exitCode === null && (await fetch(`http://127.0.0.1:${PORT}/`)).status === 200);
+
   // A new phone: nothing works until the Mac says Allow.
   const me = identity();
   const a = await phone();

@@ -276,6 +276,7 @@ final class Controller: NSObject {
     var outPipe: Pipe?
     var toServer: FileHandle?
     var restarts = 0
+    var serverStartedAt: TimeInterval = 0
     var quitting = false
     var fatal = false
 
@@ -372,6 +373,22 @@ final class Controller: NSObject {
         return dir
     }
 
+    /// The server's log, opened for adding to. It is kept across restarts so a crash leaves
+    /// its reason behind, and started afresh (previous one kept as .old) past about 1 MB.
+    func openLog(in dir: URL) -> FileHandle? {
+        let fm = FileManager.default
+        let path = dir.appendingPathComponent("server.log").path
+        let size = ((try? fm.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.intValue ?? 0
+        if size > 1_000_000 {
+            try? fm.removeItem(atPath: path + ".old")
+            try? fm.moveItem(atPath: path, toPath: path + ".old")
+        }
+        if !fm.fileExists(atPath: path) { fm.createFile(atPath: path, contents: nil) }
+        guard let handle = FileHandle(forWritingAtPath: path) else { return nil }
+        _ = try? handle.seekToEnd()
+        return handle
+    }
+
     func findNode() -> String? {
         let fm = FileManager.default
         var candidates = [String]()
@@ -423,11 +440,9 @@ final class Controller: NSObject {
         let output = Pipe()
         p.standardInput = input
         p.standardOutput = output
-        let logPath = dataDir.appendingPathComponent("server.log").path
-        FileManager.default.createFile(atPath: logPath, contents: nil)
-        if let logHandle = FileHandle(forWritingAtPath: logPath) {
-            p.standardError = logHandle
-        }
+        let logHandle = openLog(in: dataDir)
+        if let logHandle = logHandle { p.standardError = logHandle }
+        defer { try? logHandle?.close() }      // the server keeps its own copy once started
         p.terminationHandler = { [weak self] _ in
             DispatchQueue.main.async { self?.serverExited() }
         }
@@ -443,6 +458,7 @@ final class Controller: NSObject {
         process = p
         outPipe = output
         toServer = input.fileHandleForWriting
+        serverStartedAt = ProcessInfo.processInfo.systemUptime
         send(["t": "ax", "ax": AXIsProcessTrusted()])
     }
 
@@ -457,14 +473,14 @@ final class Controller: NSObject {
             refresh()
             return
         }
+        // Start it again: quickly at first, then less often if it keeps stopping (1, 2, 4 … 30 s).
+        // A server that ran fine for a minute gets a clean slate.
+        if ProcessInfo.processInfo.systemUptime - serverStartedAt > 60 { restarts = 0 }
         restarts += 1
-        if restarts > 3 {
-            problem = "Server stopped. Quit and reopen."
-            refresh()
-            return
-        }
+        let delay = min(30.0, pow(2.0, Double(restarts - 1)))
+        problem = restarts > 3 ? "Server keeps stopping. Trying again…" : "Restarting…"
         refresh()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let me = self, !me.quitting, me.process == nil else { return }
             me.startServer()
         }

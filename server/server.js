@@ -36,8 +36,17 @@ const out = (obj) => process.stdout.write(JSON.stringify(obj) + '\n');
 
 // ---------- approved phones ----------
 
+// A slip in handling one request must not take the whole server down.
+process.on('uncaughtException', (err) => log('unexpected error:', (err && err.stack) || err));
+process.on('unhandledRejection', (err) => log('unexpected error:', (err && err.stack) || err));
+
 let devices = {};
-try { devices = JSON.parse(fs.readFileSync(DEVICES_PATH, 'utf8')).devices || {}; } catch {}
+try {
+  const saved = JSON.parse(fs.readFileSync(DEVICES_PATH, 'utf8')).devices || {};
+  for (const [id, d] of Object.entries(saved)) {       // skip anything damaged
+    if (/^[a-f0-9]{32}$/.test(id) && d && /^[a-f0-9]{64}$/.test(d.hash || '')) devices[id] = d;
+  }
+} catch {}
 
 function saveDevices() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -82,9 +91,13 @@ const FILES = {
   '/apple-touch-icon.png': ['public/icon.png', 'image/png'],
 };
 
+// The path part of a request, or '' when the request line is nonsense.
+function pathOf(req) {
+  try { return new URL(req.url, 'http://localhost').pathname; } catch { return ''; }
+}
+
 const server = http.createServer((req, res) => {
-  const pathname = new URL(req.url, 'http://localhost').pathname;
-  const entry = FILES[pathname];
+  const entry = FILES[pathOf(req)];
   if (req.method !== 'GET' || !entry) {
     res.writeHead(404, { 'Content-Type': 'text/plain' });
     return res.end('Not found');
@@ -191,7 +204,9 @@ class Client {
         this.partsLen = 0;
         let msg;
         try { msg = JSON.parse(text); } catch { continue; }
-        if (msg && typeof msg === 'object') this.onMessage(msg);
+        if (msg && typeof msg === 'object') {
+          try { this.onMessage(msg); } catch (err) { log('bad message from', this.ip, err && err.message); }
+        }
       }
     }
   }
@@ -272,8 +287,9 @@ class Client {
 }
 
 server.on('upgrade', (req, socket) => {
+  socket.on('error', () => {});
   const key = req.headers['sec-websocket-key'];
-  const pathname = new URL(req.url, 'http://localhost').pathname;
+  const pathname = pathOf(req);
   // Only the page this server hands out may connect (blocks other websites).
   let originOk = true;
   if (req.headers.origin) {
