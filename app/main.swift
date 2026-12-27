@@ -6,9 +6,9 @@
 //   - status / pairing messages, which drive the menu and the "Allow this phone?" prompt
 // This app answers on the server's stdin. Quitting the app stops the server.
 //
-// Keep this file small and stable: every rebuild changes the app's signature, and
-// macOS then wants Accessibility permission approved again. Gestures, the phone page
-// and connection rules all live in server/ and need no rebuild.
+// Gestures, the phone page and connection rules all live in server/. Build.command signs
+// the app with a certificate kept on this Mac, so rebuilding this file does not make
+// macOS ask for Accessibility permission again.
 
 import AppKit
 import ApplicationServices

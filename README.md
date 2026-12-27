@@ -11,7 +11,7 @@ the two use different ports (this one 8766, the original 8765), so both can run.
 Double-click **Build.command**. It:
 
 1. compiles the menu bar app (about 30 seconds),
-2. puts `Couch Remote.app` in this folder and opens it,
+2. puts `Couch Remote.app` in this folder, signs it and opens it,
 3. makes this folder a git repository with a first commit.
 
 If macOS refuses to open Build.command, run it once from Terminal instead:
@@ -58,12 +58,19 @@ The Mac stores only a hash of the secret, in `~/Library/Application Support/Couc
 
 | To change | Edit | Then |
 | --- | --- | --- |
-| Gestures, phone layout, buttons | `server/public/index.html` | run Build.command (no new permission needed) |
-| Connection rules, port | `server/server.js` | run Build.command (no new permission needed) |
-| Menu bar, prompts, how events are posted | `app/main.swift` | run Build.command, then approve Accessibility again |
+| Gestures, phone layout, buttons | `server/public/index.html` | run Build.command |
+| Connection rules, port | `server/server.js` | run Build.command |
+| Menu bar, prompts, how events are posted | `app/main.swift` | run Build.command |
 
-Rebuilding `app/main.swift` changes the app's signature, so macOS treats it as a new app.
-Build.command only recompiles when that file changed, and clears the old permission entry when it does.
+None of these need a new Accessibility approval. Build.command signs the app with a certificate
+it makes on this Mac the first time it runs, and macOS ties the permission to that certificate
+rather than to one exact build. (The first build after signing was added asks once more.)
+
+The certificate lives in its own keychain file in
+`~/Library/Application Support/Couch Remote/signing/`, apart from your login keychain.
+If that folder is deleted, the next build makes a new certificate and macOS asks for Accessibility once.
+If signing ever fails, the build says so and the app still works, but changes to `app/main.swift`
+then need Accessibility approved again; the reason is in `build/sign.log`.
 
 Check the server after changes with `node test/protocol.test.js` (Node 22+).
 
