@@ -387,9 +387,29 @@
   // ---------- batched pointer + scroll output ----------
   let mx = 0, my = 0, sx = 0, sy = 0, raf = 0;
   function queue() { if (!raf) raf = requestAnimationFrame(flush); }
+  // Timing notes for tuning smoothness: while the pointer is being moved, note how often
+  // the phone reports the finger and how often moves are sent, and pass a summary to the
+  // Mac's log every few hundred moves. This changes nothing about how the pointer behaves.
+  const timing = { touch: [], sent: [], lastSend: 0 };
+  function summary(list) {
+    if (!list.length) return null;
+    const a = list.slice().sort((x, y) => x - y);
+    const avg = a.reduce((t, v) => t + v, 0) / a.length;
+    return { avg: +avg.toFixed(2), most: +a[Math.floor(a.length * 0.95)].toFixed(1) };
+  }
+  function noteSend() {
+    const now = performance.now();
+    const gap = now - timing.lastSend;
+    timing.lastSend = now;
+    if (gap < 100) timing.sent.push(gap);        // longer gaps are pauses between strokes
+    if (timing.sent.length < 300) return;
+    send({ t: 'diag', touch: summary(timing.touch), sent: summary(timing.sent) });
+    timing.touch = []; timing.sent = [];
+  }
+
   function flush() {
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
-    if (mx || my) { send({ t: 'm', dx: +mx.toFixed(2), dy: +my.toFixed(2) }); mx = my = 0; }
+    if (mx || my) { send({ t: 'm', dx: +mx.toFixed(2), dy: +my.toFixed(2) }); mx = my = 0; noteSend(); }
     if (sx || sy) { send({ t: 's', dx: +sx.toFixed(2), dy: +sy.toFixed(2) }); sx = sy = 0; }
   }
 
@@ -489,6 +509,7 @@
       }
       // Faster swipes travel further. cfg.accel sets how much further (0 = not at all: the
       // pointer then always moves the same distance for the same finger movement).
+      if (dt < 100) timing.touch.push(dt);
       const speed = Math.hypot(dx, dy) / dt;                 // px per ms
       const gain = cfg.speed * (1 + cfg.accel * Math.min(speed, 3));
       mx += dx * gain; my += dy * gain;

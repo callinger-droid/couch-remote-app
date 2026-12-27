@@ -102,6 +102,7 @@ const identity = () => ({ id: crypto.randomBytes(16).toString('hex'), key: crypt
   a.say({ t: 'x', s: 'héllo wörld 👋\n' });
   a.say({ t: 'media', name: 'play' });
   a.say({ t: 'media', name: 'selfdestruct' });
+  a.say({ t: 'diag', touch: { avg: 'x', most: {} }, sent: null });
   a.say({ t: 'pair-result', id: 'x', allow: true });
   a.say({ t: 'forget' });
   a.send('not json');

@@ -128,6 +128,8 @@ class Client {
     this.pings = false;            // page new enough to send pings (older pages don't)
     this.since = Date.now();
     this.heard = this.since;       // last time anything arrived from this phone
+    this.moveGaps = [];            // time between pointer moves arriving (for the timing log)
+    this.lastMove = 0;
     this.buf = Buffer.alloc(0);
     this.parts = [];
     this.partsLen = 0;
@@ -250,6 +252,21 @@ class Client {
     log('asking to allow', this.label, this.ip);
   }
 
+  // One line in server.log comparing how often the phone saw the finger, how often it sent
+  // moves, and how evenly those moves arrived here. Used for tuning smoothness; nothing else.
+  logTiming(msg) {
+    const part = (o) => (o && Number.isFinite(o.avg) && Number.isFinite(o.most) && o.avg >= 0 && o.avg < 1000 && o.most >= 0 && o.most < 1000
+      ? `every ${o.avg.toFixed(1)} ms (95% within ${o.most.toFixed(0)})` : 'unknown');
+    const a = this.moveGaps.sort((x, y) => x - y);
+    this.moveGaps = [];
+    if (a.length < 50) return;
+    const avg = a.reduce((t, v) => t + v, 0) / a.length;
+    const late = a.filter((v) => v > 25).length;
+    log(`pointer timing: finger reported ${part(msg.touch)}; moves sent ${part(msg.sent)}; ` +
+      `arrived every ${avg.toFixed(1)} ms (95% within ${a[Math.floor(a.length * 0.95)].toFixed(0)}, longest ${a[a.length - 1].toFixed(0)}, ` +
+      `${(100 * late / a.length).toFixed(0)}% over 25); ${a.length} moves`);
+  }
+
   onMessage(msg) {
     if (msg.t === 'ping') { this.pings = true; return this.send({ t: 'pong' }); }
     if (!this.authed) {
@@ -259,7 +276,15 @@ class Client {
     const num = (v) => (Number.isFinite(v) ? Math.max(-5000, Math.min(5000, v)) : 0);
     const btn = msg.b === 1 ? 1 : 0;
     switch (msg.t) {
-      case 'm': out({ t: 'm', dx: num(msg.dx), dy: num(msg.dy) }); break;
+      case 'm': {
+        out({ t: 'm', dx: num(msg.dx), dy: num(msg.dy) });
+        const now = performance.now();
+        const gap = now - this.lastMove;
+        this.lastMove = now;
+        if (gap < 100 && this.moveGaps.length < 5000) this.moveGaps.push(gap);   // longer = pause between strokes
+        break;
+      }
+      case 'diag': this.logTiming(msg); break;
       case 's': out({ t: 's', dx: num(msg.dx), dy: num(msg.dy) }); break;
       case 'd': out({ t: 'd', b: btn, single: msg.single === true }); break;
       case 'u': out({ t: 'u', b: btn }); break;
