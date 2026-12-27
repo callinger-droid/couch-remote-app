@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Couch Remote</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Remote">
+<meta name="theme-color" content="#0c0d0f">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/icon.png">
+<style>
+  :root {
+    --bg: #0c0d0f;
+    --surface: #15171a;
+    --raised: #1e2125;
+    --raised-hi: #2a2e34;
+    --line: #2a2d32;
+    --text: #ecedef;
+    --dim: #8a9098;
+    --accent: #ffb454;
+    --accent-ink: #1d1404;
+    --bad: #ff6b5e;
+    --good: #6fd08c;
+    --gap: 8px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 15px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    overscroll-behavior: none;
+  }
+  body { position: fixed; inset: 0; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; touch-action: manipulation; }
+
+  #app {
+    position: fixed; left: 0; right: 0; top: 0; height: 100%;
+    display: flex; flex-direction: column; gap: var(--gap);
+    padding: calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 10px)
+             calc(env(safe-area-inset-bottom) + 8px) calc(env(safe-area-inset-left) + 10px);
+  }
+  #app.kb-open { padding-bottom: 8px; }
+
+  /* status line */
+  #status { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 6px; color: var(--dim); font-size: 13px; flex: none; }
+  #dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; transition: background .2s; }
+  #status.online #dot { background: var(--good); }
+  #status.offline #dot { background: var(--bad); }
+  #statusText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  #banner {
+    display: none; flex: none; padding: 10px 12px; border-radius: 12px; font-size: 13.5px; line-height: 1.35;
+    background: #2b2010; color: #ffd9a0; border: 1px solid #4a3513;
+  }
+  #banner.show { display: block; }
+  #banner b { color: #fff0d6; font-weight: 600; }
+
+  /* trackpad */
+  #pad {
+    position: relative; flex: 1 1 auto; min-height: 90px; border-radius: 22px; overflow: hidden;
+    background-color: var(--surface);
+    background-image: radial-gradient(rgba(255,255,255,.055) 1px, transparent 1.2px);
+    background-size: 22px 22px; background-position: 11px 11px;
+    border: 1px solid var(--line); touch-action: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  #pad.drag { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 40px rgba(255,180,84,.08); }
+  #hint {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 7px; padding: 24px; text-align: center; color: var(--dim); font-size: 14px; pointer-events: none;
+    transition: opacity .5s;
+  }
+  #hint.gone { opacity: 0; }
+  #hint span { display: block; }
+  #hint .big { color: var(--text); font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+  .ripple {
+    position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%;
+    border: 1.5px solid rgba(255,255,255,.5); pointer-events: none; animation: ripple .35s ease-out forwards;
+  }
+  .ripple.right { border-color: var(--accent); }
+  @keyframes ripple { from { transform: scale(.35); opacity: .9; } to { transform: scale(1); opacity: 0; } }
+
+  /* generic key/button */
+  .key {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    min-width: 0; height: 46px; padding: 0 10px; border-radius: 12px;
+    background: var(--raised); color: var(--text); font-size: 14px; font-weight: 500;
+    white-space: nowrap; transition: background .08s, transform .08s;
+  }
+  .key.down { background: var(--raised-hi); transform: scale(.97); }
+  .key.on { background: var(--accent); color: var(--accent-ink); }
+  .key svg { width: 20px; height: 20px; flex: none; fill: currentColor; }
+  .key small { font-size: 11px; color: var(--dim); font-weight: 500; }
+
+  /* modifier / special key strip (shown with the keyboard) */
+  #keys { display: none; flex: none; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  #app.kb-open #keys { display: grid; }
+  #keys .key { height: 40px; padding: 0; font-size: 15px; }
+  #keys .wide { grid-column: span 2; }
+
+  /* remote panel */
+  #remote { display: none; flex: none; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  #app.remote-open #remote { display: grid; }
+  #remote .sep { grid-column: 1 / -1; height: 2px; }
+
+  /* settings panel */
+  #settings { display: none; flex: none; flex-direction: column; gap: 4px; padding: 6px 14px 10px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
+  #app.settings-open #settings { display: flex; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; }
+  .row label { flex: none; }
+  .row input[type=range] { flex: 1; max-width: 190px; accent-color: var(--accent); }
+  .switch { position: relative; width: 48px; height: 28px; border-radius: 14px; background: var(--raised-hi); transition: background .15s; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { transform: translateX(20px); }
+  .link { color: var(--dim); font-size: 13.5px; text-decoration: underline; text-underline-offset: 3px; padding: 10px 0 2px; align-self: flex-start; }
+
+  /* mouse buttons + tabs */
+  #mouse { display: flex; gap: 6px; flex: none; }
+  #mouse .key { height: 58px; border-radius: 16px; font-size: 13px; color: var(--dim); }
+  #mouse .key.down { color: var(--text); }
+  #btnL { flex: 2; } #btnR { flex: 1; }
+  #app.kb-open #mouse { display: none; }
+  #tabs { display: flex; gap: 6px; flex: none; }
+  #tabs .key { flex: 1; height: 44px; background: transparent; color: var(--dim); font-size: 13px; }
+  #tabs .key.on { background: var(--raised); color: var(--text); }
+  #tabs .key.on svg { fill: var(--accent); }
+
+  /* hidden text field that summons the phone keyboard */
+  #kb { position: absolute; top: 0; left: 0; width: 2px; height: 2px; opacity: 0; border: 0; padding: 0; font-size: 16px; resize: none; background: transparent; color: transparent; caret-color: transparent; }
+
+  /* pairing screen (first connection from this phone) */
+  #pairScreen { position: fixed; inset: 0; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 28px; background: var(--bg); text-align: center; }
+  #pairScreen.show { display: flex; }
+  #pairScreen h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+  #pairScreen p { margin: 0; color: var(--dim); max-width: 290px; }
+  #pairCode {
+    display: none; margin-top: 6px; padding: 14px 22px 14px 30px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface);
+    color: var(--accent); font: 600 30px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .28em;
+  }
+  #pairCode.show { display: block; }
+  #pairBtn { display: none; height: 48px; padding: 0 26px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  #pairBtn.show { display: block; }
+
+  @media (orientation: landscape) and (max-height: 500px) {
+    #mouse .key { height: 44px; }
+    #hint { font-size: 12.5px; gap: 3px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="status"><span id="dot"></span><span id="statusText">Connecting…</span></div>
+  <div id="banner"><b>One step left on the Mac.</b> Open System Settings &rsaquo; Privacy &amp; Security &rsaquo; Accessibility and turn on Couch Remote. Until then the pointer won't move.</div>
+
+  <div id="pad">
+    <div id="hint">
+      <span class="big">Trackpad</span>
+      <span>Slide to move</span>
+      <span>Tap to click</span>
+      <span>Two fingers to scroll</span>
+      <span>Two-finger tap to right-click</span>
+      <span>Double-tap, then slide to drag</span>
+    </div>
+  </div>
+
+  <div id="keys">
+    <button class="key" data-key="53">esc</button>
+    <button class="key" data-key="48">tab</button>
+    <button class="key mod" data-mod="cmd">&#8984;</button>
+    <button class="key mod" data-mod="opt">&#8997;</button>
+    <button class="key mod" data-mod="ctrl">&#8963;</button>
+    <button class="key mod" data-mod="shift">&#8679;</button>
+    <button class="key" data-key="51" data-repeat>&#9003;</button>
+    <button class="key" data-key="123" data-repeat>&larr;</button>
+    <button class="key" data-key="125" data-repeat>&darr;</button>
+    <button class="key" data-key="126" data-repeat>&uarr;</button>
+    <button class="key" data-key="124" data-repeat>&rarr;</button>
+    <button class="key" data-key="117" data-repeat>del</button>
+    <button class="key wide" data-key="36">return</button>
+  </div>
+
+  <div id="remote">
+    <button class="key" data-media="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5.5v13L9.5 12z"/></svg></button>
+    <button class="key" data-media="play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M4 5.5v13L13 12zM15 5h2.2v14H15zM19 5h2.2v14H19z"/></svg></button>
+    <button class="key" data-media="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5.5v13L14.5 12z"/></svg></button>
+    <button class="key" data-media="voldown" data-repeat aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM16 11h5v2h-5z"/></svg></button>
+    <button class="key" data-media="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM15.3 9.4l1.4-1.4 2.3 2.3L21.3 8l1.4 1.4-2.3 2.3 2.3 2.3-1.4 1.4-2.3-2.3-2.3 2.3-1.4-1.4 2.3-2.3z"/></svg></button>
+    <button class="key" data-media="volup" data-repeat aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM17.5 8.5h2V11H22v2h-2.5v2.5h-2V13H15v-2h2.5z"/></svg></button>
+    <div class="sep"></div>
+    <button class="key" data-key="123" data-repeat>&larr; <small>seek</small></button>
+    <button class="key" data-key="49">Space</button>
+    <button class="key" data-key="124" data-repeat><small>seek</small> &rarr;</button>
+    <button class="key" data-key="53">Esc</button>
+    <button class="key" data-key="3" data-mods="ctrl,cmd">Full screen</button>
+    <button class="key" data-key="33" data-mods="cmd">Back</button>
+    <button class="key" data-app="mission">Mission Ctrl</button>
+    <button class="key" data-key="48" data-mods="cmd">Switch app</button>
+    <button class="key" data-key="49" data-mods="cmd">Spotlight</button>
+  </div>
+
+  <div id="settings">
+    <div class="row"><label for="setSpeed">Pointer speed</label><input id="setSpeed" type="range" min="0.6" max="3" step="0.1"></div>
+    <div class="row"><label for="setScroll">Scroll speed</label><input id="setScroll" type="range" min="0.4" max="3" step="0.1"></div>
+    <div class="row"><span>Natural scrolling</span><button class="switch" id="setNatural" aria-label="Natural scrolling"></button></div>
+    <div class="row"><span>Tap to click</span><button class="switch" id="setTap" aria-label="Tap to click"></button></div>
+    <div class="row"><span>Keep phone screen on</span><button class="switch" id="setAwake" aria-label="Keep phone screen on"></button></div>
+    <button class="link" id="forget">Unpair this phone</button>
+  </div>
+
+  <div id="mouse">
+    <button class="key" id="btnL">Left click</button>
+    <button class="key" id="btnR">Right click</button>
+  </div>
+
+  <div id="tabs">
+    <button class="key" id="tabKb"><svg viewBox="0 0 24 24"><path d="M3 6h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zm2 3v2h2V9zm3.5 0v2h2V9zM12 9v2h2V9zm3.5 0v2h2V9zM5 12.3v2h2v-2zm3.5 0v2h7v-2zm8.5 0v2h2v-2z" fill-rule="evenodd"/></svg>Keyboard</button>
+    <button class="key" id="tabRemote"><svg viewBox="0 0 24 24"><path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm4 3.2a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6zM9.2 12.5v2h2v-2zm3.6 0v2h2v-2zm-3.6 3.5v2h2v-2zm3.6 0v2h2v-2z" fill-rule="evenodd"/></svg>Remote</button>
+    <button class="key" id="tabSettings"><svg viewBox="0 0 24 24"><path d="M4 6h9.2a2.5 2.5 0 0 1 4.6 0H20v2h-2.2a2.5 2.5 0 0 1-4.6 0H4zm0 10h2.2a2.5 2.5 0 0 1 4.6 0H20v2h-9.2a2.5 2.5 0 0 1-4.6 0H4z"/></svg>Settings</button>
+  </div>
+
+  <textarea id="kb" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter" aria-label="Type to send keys to the Mac"></textarea>
+</div>
+
+<div id="pairScreen">
+  <h1 id="pairTitle">Couch Remote</h1>
+  <p id="pairText"></p>
+  <div id="pairCode"></div>
+  <button id="pairBtn">Ask again</button>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const app = $('#app'), pad = $('#pad'), kb = $('#kb');
+
+  // ---------- saved settings (per phone) ----------
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('cr.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem('cr.' + k, JSON.stringify(v)); } catch {} },
+    del(k) { try { localStorage.removeItem('cr.' + k); } catch {} },
+  };
+  const cfg = {
+    speed: store.get('speed', 1.4),
+    scroll: store.get('scroll', 1.2),
+    natural: store.get('natural', true),
+    tap: store.get('tap', true),
+    awake: store.get('awake', true),
+  };
+
+  // ---------- this phone's identity ----------
+  // A random id + secret made once and kept on the phone. The Mac asks you to
+  // allow it the first time; after that it connects by itself.
+  function hex(n) {
+    const a = new Uint8Array(n);
+    crypto.getRandomValues(a);
+    return Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  function newIdentity() {
+    const d = { id: hex(16), key: hex(32) };
+    store.set('dev', d);
+    return d;
+  }
+  let dev = store.get('dev', null);
+  if (!dev || !/^[a-f0-9]{32}$/.test(dev.id || '') || !/^[a-f0-9]{64}$/.test(dev.key || '')) dev = newIdentity();
+
+  // ---------- connection ----------
+  let ws = null, authed = false, retry = 0, hostName = '', busyTimer = 0;
+
+  function setStatus(state, text) {
+    $('#status').className = state;
+    $('#statusText').textContent = text;
+  }
+
+  function hello() {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'hello', id: dev.id, key: dev.key }));
+  }
+
+  function connect() {
+    if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+    setStatus('', 'Connecting…');
+    const sock = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+    ws = sock;
+    sock.onopen = () => { retry = 0; hello(); };
+    sock.onmessage = (ev) => {
+      let m;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      onServer(m);
+    };
+    sock.onclose = () => {
+      if (ws !== sock) return;
+      authed = false;
+      clearTimeout(busyTimer);
+      setStatus('offline', 'Not connected. Retrying…');
+      setTimeout(connect, Math.min(3000, 400 * 2 ** retry++));
+    };
+    sock.onerror = () => {};
+  }
+
+  function send(o) {
+    if (authed && ws && ws.readyState === 1) ws.send(JSON.stringify(o));
+  }
+
+  function onServer(m) {
+    if (m.t === 'ok') {
+      authed = true;
+      hostName = m.host || 'your Mac';
+      hidePair();
+      setStatus('online', 'Connected to ' + hostName);
+      $('#banner').classList.toggle('show', m.ax === false);
+    } else if (m.t === 'wait') {
+      showPair('Allow this phone', 'On your Mac, click Allow. The code there should match this one.', m.code, false);
+    } else if (m.t === 'busy') {
+      showPair('One moment', 'Your Mac is answering another request.', '', false);
+      clearTimeout(busyTimer);
+      busyTimer = setTimeout(hello, 3000);
+    } else if (m.t === 'denied') {
+      const mins = m.wait ? Math.ceil(m.wait / 60) : 0;
+      showPair('Not allowed', mins
+        ? 'This phone wasn\u2019t allowed. You can ask again in ' + mins + (mins === 1 ? ' minute.' : ' minutes.')
+        : 'Your Mac doesn\u2019t recognize this phone any more.', '', true);
+    } else if (m.t === 'ax') {
+      $('#banner').classList.toggle('show', m.ax === false);
+    }
+  }
+
+  // ---------- pairing screen ----------
+  function showPair(title, text, code, canAsk) {
+    $('#pairTitle').textContent = title;
+    $('#pairText').textContent = text;
+    $('#pairCode').textContent = code || '';
+    $('#pairCode').classList.toggle('show', Boolean(code));
+    $('#pairBtn').classList.toggle('show', canAsk);
+    $('#pairScreen').classList.add('show');
+    setStatus('', 'Waiting for your Mac');
+  }
+  function hidePair() {
+    $('#pairScreen').classList.remove('show');
+  }
+  $('#pairBtn').addEventListener('click', () => {
+    dev = newIdentity();           // start fresh so the Mac asks again
+    showPair('Couch Remote', 'Asking your Mac…', '', false);
+    if (ws && ws.readyState === 1) hello(); else connect();
+  });
+
+  // ---------- batched pointer + scroll output ----------
+  let mx = 0, my = 0, sx = 0, sy = 0, raf = 0;
+  function queue() { if (!raf) raf = requestAnimationFrame(flush); }
+  function flush() {
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    if (mx || my) { send({ t: 'm', dx: +mx.toFixed(2), dy: +my.toFixed(2) }); mx = my = 0; }
+    if (sx || sy) { send({ t: 's', dx: +sx.toFixed(2), dy: +sy.toFixed(2) }); sx = sy = 0; }
+  }
+
+  // ---------- trackpad gestures ----------
+  const pts = new Map();     // touch id -> last position
+  let G = null;              // the gesture in progress
+  let lastTapAt = -1e9;      // when the last single tap ended
+
+  function ripple(x, y, right) {
+    const r = pad.getBoundingClientRect();
+    const el = document.createElement('div');
+    el.className = 'ripple' + (right ? ' right' : '');
+    el.style.left = (x - r.left) + 'px';
+    el.style.top = (y - r.top) + 'px';
+    pad.appendChild(el);
+    setTimeout(() => el.remove(), 400);
+  }
+
+  pad.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    for (const t of e.changedTouches) pts.set(t.identifier, { x: t.clientX, y: t.clientY });
+    const n = e.targetTouches.length;
+    if (!G) {
+      G = {
+        t0: e.timeStamp, lastT: e.timeStamp, max: n, moved: false, travel: 0, drag: false,
+        armed: n === 1 && e.timeStamp - lastTapAt < 320,   // second touch right after a tap = drag
+        x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY,
+      };
+    } else {
+      G.max = Math.max(G.max, n);
+    }
+    if (!store.get('hinted', false)) { $('#hint').classList.add('gone'); store.set('hinted', true); }
+    wake();
+  }, { passive: false });
+
+  pad.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    if (!G) return;
+    let dx = 0, dy = 0, changed = 0;
+    for (const t of e.changedTouches) {
+      const p = pts.get(t.identifier);
+      if (!p) continue;
+      dx += t.clientX - p.x; dy += t.clientY - p.y;
+      p.x = t.clientX; p.y = t.clientY;
+      changed++;
+    }
+    if (!changed) return;
+    const dt = Math.max(1, e.timeStamp - G.lastT);
+    G.lastT = e.timeStamp;
+    const n = e.targetTouches.length;
+
+    if (n === 1 && G.max === 1) {
+      if (!G.moved) {
+        G.travel += Math.hypot(dx, dy);
+        if (G.travel < 7) return;          // ignore finger wobble so taps stay taps
+        G.moved = true;
+        if (G.armed) { G.drag = true; send({ t: 'd', b: 0, single: true }); pad.classList.add('drag'); }
+        return;
+      }
+      const speed = Math.hypot(dx, dy) / dt;                 // px per ms
+      const gain = cfg.speed * (1 + 0.9 * Math.min(speed, 3)); // faster swipes travel further
+      mx += dx * gain; my += dy * gain;
+      queue();
+    } else if (n === 2) {
+      dx /= 2; dy /= 2;
+      if (!G.moved) {
+        G.travel += Math.hypot(dx, dy);
+        if (G.travel < 6) return;
+        G.moved = true;
+      }
+      const k = cfg.scroll * 1.6 * (cfg.natural ? 1 : -1);
+      sx += dx * k; sy += dy * k;
+      queue();
+    }
+  }, { passive: false });
+
+  function padEnd(e, cancelled) {
+    e.preventDefault();
+    for (const t of e.changedTouches) pts.delete(t.identifier);
+    if (e.targetTouches.length) return;
+    pts.clear();
+    const g = G;
+    G = null;
+    if (!g) return;
+    flush();
+    if (g.drag) { send({ t: 'u', b: 0 }); pad.classList.remove('drag'); return; }
+    if (cancelled || g.moved || !cfg.tap || e.timeStamp - g.t0 > 300) return;
+    if (g.max === 1) { send({ t: 'c', b: 0 }); lastTapAt = e.timeStamp; ripple(g.x, g.y, false); }
+    else if (g.max === 2) { send({ t: 'c', b: 1 }); ripple(g.x, g.y, true); }
+  }
+  pad.addEventListener('touchend', (e) => padEnd(e, false), { passive: false });
+  pad.addEventListener('touchcancel', (e) => padEnd(e, true), { passive: false });
+
+  // ---------- buttons ----------
+  // press(): fires onDown / onUp for touch and mouse, without stealing keyboard focus.
+  function press(el, onDown, onUp) {
+    let touched = 0;
+    const down = (e) => {
+      if (e.type === 'mousedown' && Date.now() - touched < 800) return;
+      if (e.type === 'touchstart') touched = Date.now();
+      e.preventDefault();
+      el.classList.add('down');
+      onDown && onDown();
+    };
+    const up = (e) => {
+      if (e.type === 'mouseup' && Date.now() - touched < 800) return;
+      if (!el.classList.contains('down')) return;
+      e.preventDefault();
+      el.classList.remove('down');
+      onUp && onUp();
+    };
+    el.addEventListener('touchstart', down, { passive: false });
+    el.addEventListener('touchend', up, { passive: false });
+    el.addEventListener('touchcancel', up, { passive: false });
+    el.addEventListener('mousedown', down);
+    el.addEventListener('mouseup', up);
+    el.addEventListener('mouseleave', up);
+  }
+
+  // Hold a mouse button with one thumb and slide on the pad with another finger to drag.
+  press($('#btnL'), () => send({ t: 'd', b: 0 }), () => send({ t: 'u', b: 0 }));
+  press($('#btnR'), () => send({ t: 'd', b: 1 }), () => send({ t: 'u', b: 1 }));
+
+  // Sticky modifiers: tap one, then the next key uses it.
+  const mods = new Set();
+  function clearMods() {
+    mods.clear();
+    document.querySelectorAll('.mod.on').forEach((b) => b.classList.remove('on'));
+  }
+  document.querySelectorAll('.mod').forEach((el) => {
+    press(el, () => {
+      const m = el.dataset.mod;
+      if (mods.has(m)) mods.delete(m); else mods.add(m);
+      el.classList.toggle('on', mods.has(m));
+    });
+  });
+
+  function sendKey(code, extra) {
+    const all = new Set(mods);
+    (extra || []).forEach((m) => all.add(m));
+    send({ t: 'k', code, mods: [...all] });
+  }
+
+  document.querySelectorAll('[data-key], [data-media], [data-app]').forEach((el) => {
+    const fire = () => {
+      if (el.dataset.media) send({ t: 'media', name: el.dataset.media });
+      else if (el.dataset.app) send({ t: 'app', name: el.dataset.app });
+      else sendKey(Number(el.dataset.key), el.dataset.mods ? el.dataset.mods.split(',') : []);
+    };
+    let delay = 0, rep = 0;
+    press(el, () => {
+      fire();
+      if (el.hasAttribute('data-repeat')) {
+        delay = setTimeout(() => { rep = setInterval(fire, 70); }, 420);
+      }
+    }, () => {
+      clearTimeout(delay); clearInterval(rep);
+      if (el.dataset.key) clearMods();
+    });
+  });
+
+  // ---------- phone keyboard ----------
+  // The hidden field always holds two filler characters. New characters are typed text;
+  // a shorter value means the delete key was pressed.
+  const FILL = 'xx';
+  const KEYCODES = {
+    a: 0, s: 1, d: 2, f: 3, h: 4, g: 5, z: 6, x: 7, c: 8, v: 9, b: 11, q: 12, w: 13, e: 14, r: 15, y: 16, t: 17,
+    1: 18, 2: 19, 3: 20, 4: 21, 6: 22, 5: 23, '=': 24, 9: 25, 7: 26, '-': 27, 8: 28, 0: 29, ']': 30, o: 31, u: 32,
+    '[': 33, i: 34, p: 35, l: 37, j: 38, "'": 39, k: 40, ';': 41, '\\': 42, ',': 43, '/': 44, n: 45, m: 46, '.': 47,
+    '`': 50, ' ': 49, '\n': 36, '\t': 48,
+  };
+  function resetKb() {
+    kb.value = FILL;
+    try { kb.setSelectionRange(FILL.length, FILL.length); } catch {}
+  }
+  function typed(text) {
+    if (!text) return;
+    if (mods.size) {
+      // e.g. sticky Cmd then "c" becomes Cmd+C
+      const ch = text[0];
+      const lower = ch.toLowerCase();
+      if (lower in KEYCODES) {
+        sendKey(KEYCODES[lower], ch !== lower ? ['shift'] : []);
+        clearMods();
+        text = text.slice(1);
+        if (!text) return;
+      } else {
+        clearMods();
+      }
+    }
+    send({ t: 'x', s: text });
+  }
+  kb.addEventListener('input', () => {
+    const v = kb.value;
+    if (v.startsWith(FILL)) typed(v.slice(FILL.length));
+    else if (v.length < FILL.length) { sendKey(51); clearMods(); }
+    else typed(v);
+    resetKb();
+  });
+  kb.addEventListener('focus', () => { resetKb(); setPanel('kb'); });
+  let kbClosedAt = -1e9;
+  kb.addEventListener('blur', () => { kbClosedAt = performance.now(); if (panel === 'kb') setPanel(''); });
+
+  // ---------- panels ----------
+  let panel = '';
+  function setPanel(name) {
+    panel = name;
+    app.classList.toggle('kb-open', name === 'kb');
+    app.classList.toggle('remote-open', name === 'remote');
+    app.classList.toggle('settings-open', name === 'settings');
+    $('#tabKb').classList.toggle('on', name === 'kb');
+    $('#tabRemote').classList.toggle('on', name === 'remote');
+    $('#tabSettings').classList.toggle('on', name === 'settings');
+    if (name !== 'kb') clearMods();
+  }
+  // The keyboard tab uses a plain click so the phone agrees to show its keyboard.
+  $('#tabKb').addEventListener('click', () => {
+    if (panel === 'kb') kb.blur();
+    else if (performance.now() - kbClosedAt > 350) kb.focus();
+  });
+  for (const [id, name] of [['#tabRemote', 'remote'], ['#tabSettings', 'settings']]) {
+    $(id).addEventListener('click', () => {
+      const next = panel === name ? '' : name;
+      if (panel === 'kb') kb.blur();
+      setPanel(next);
+    });
+  }
+
+  // ---------- settings ----------
+  function bindRange(id, key) {
+    const el = $(id);
+    el.value = cfg[key];
+    el.addEventListener('input', () => { cfg[key] = Number(el.value); store.set(key, cfg[key]); });
+  }
+  function bindSwitch(id, key, after) {
+    const el = $(id);
+    el.classList.toggle('on', cfg[key]);
+    el.addEventListener('click', () => {
+      cfg[key] = !cfg[key];
+      el.classList.toggle('on', cfg[key]);
+      store.set(key, cfg[key]);
+      after && after();
+    });
+  }
+  bindRange('#setSpeed', 'speed');
+  bindRange('#setScroll', 'scroll');
+  bindSwitch('#setNatural', 'natural');
+  bindSwitch('#setTap', 'tap');
+  bindSwitch('#setAwake', 'awake', () => { if (cfg.awake) wake(); else if (lock) { lock.release().catch(() => {}); lock = null; } });
+  $('#forget').addEventListener('click', () => {
+    dev = newIdentity();           // the Mac will ask to allow this phone again
+    authed = false;
+    setPanel('');
+    if (ws) ws.close();
+  });
+
+  // ---------- keep the phone awake while in use ----------
+  let lock = null;
+  async function wake() {
+    if (!cfg.awake || lock || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+    try {
+      lock = await navigator.wakeLock.request('screen');
+      lock.addEventListener('release', () => { lock = null; });
+    } catch { lock = null; }
+  }
+
+  // ---------- layout: stay above the phone keyboard ----------
+  const vv = window.visualViewport;
+  function fit() {
+    app.style.height = (vv ? vv.height : window.innerHeight) + 'px';
+    app.style.top = (vv ? vv.offsetTop : 0) + 'px';
+    if (window.scrollY) window.scrollTo(0, 0);
+  }
+  if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+  window.addEventListener('resize', fit);
+  fit();
+
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { retry = 0; connect(); wake(); }
+  });
+
+  if (store.get('hinted', false)) $('#hint').classList.add('gone');
+  connect();
+})();
+</script>
+</body>
+</html>

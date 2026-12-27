@@ -1,0 +1,8 @@
+# Built app and build leftovers (recreated by Build.command)
+Couch Remote.app/
+build/
+
+# Local data and junk
+.data/
+node_modules/
+.DS_Store
