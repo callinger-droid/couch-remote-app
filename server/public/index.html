@@ -402,13 +402,41 @@
     setTimeout(() => el.remove(), 400);
   }
 
+  // Scrolling keeps going for a moment after a flick and eases to a stop, like a real
+  // trackpad. Touching the pad again stops it.
+  const COAST_MS = 350;      // how quickly the coasting fades (bigger = coasts further)
+  let coasting = 0, cvx = 0, cvy = 0, coastT = 0;
+  function stopCoast() {
+    if (coasting) { cancelAnimationFrame(coasting); coasting = 0; }
+  }
+  function coastStep(now) {
+    const dt = Math.max(0, Math.min(50, now - coastT));
+    coastT = now;
+    sx += cvx * dt; sy += cvy * dt;
+    flush();
+    const fade = Math.exp(-dt / COAST_MS);
+    cvx *= fade; cvy *= fade;
+    coasting = (authed && Math.hypot(cvx, cvy) > 0.03) ? requestAnimationFrame(coastStep) : 0;
+  }
+  function coast(vx, vy) {           // speeds are in scroll pixels per millisecond
+    const v = Math.hypot(vx, vy);
+    if (v < 0.25) return;            // a gentle lift-off just stops
+    const cap = Math.min(1, 6 / v);
+    cvx = vx * cap; cvy = vy * cap;
+    coastT = performance.now();
+    stopCoast();
+    coasting = requestAnimationFrame(coastStep);
+  }
+
   pad.addEventListener('touchstart', (e) => {
     e.preventDefault();
+    stopCoast();
     for (const t of e.changedTouches) pts.set(t.identifier, { x: t.clientX, y: t.clientY });
     const n = e.targetTouches.length;
     if (!G) {
       G = {
         t0: e.timeStamp, lastT: e.timeStamp, max: n, moved: false, travel: 0, drag: false,
+        scrolled: -1e9, vx: 0, vy: 0,      // last scroll time and smoothed scroll speed
         armed: n === 1 && e.timeStamp - lastTapAt < 320,   // second touch right after a tap = drag
         x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY,
       };
@@ -457,6 +485,11 @@
       const k = cfg.scroll * 1.6 * (cfg.natural ? 1 : -1);
       sx += dx * k; sy += dy * k;
       queue();
+      // Remember how fast the fingers are going, averaged over the last few moments.
+      const w = 1 - Math.exp(-dt / 50);
+      G.vx += w * (dx * k / dt - G.vx);
+      G.vy += w * (dy * k / dt - G.vy);
+      G.scrolled = e.timeStamp;
     }
   }, { passive: false });
 
@@ -470,6 +503,8 @@
     if (!g) return;
     flush();
     if (g.drag) { send({ t: 'u', b: 0 }); pad.classList.remove('drag'); return; }
+    // Fingers still moving when they lifted: let the scroll coast.
+    if (!cancelled && e.timeStamp - g.scrolled < 90) coast(g.vx, g.vy);
     if (cancelled || g.moved || !cfg.tap || e.timeStamp - g.t0 > 300) return;
     if (g.max === 1) { send({ t: 'c', b: 0 }); lastTapAt = e.timeStamp; ripple(g.x, g.y, false); }
     else if (g.max === 2) { send({ t: 'c', b: 1 }); ripple(g.x, g.y, true); }

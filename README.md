@@ -76,7 +76,8 @@ If that folder is deleted, the next build makes a new certificate and macOS asks
 If signing ever fails, the build says so and the app still works, but changes to `app/main.swift`
 then need Accessibility approved again; the reason is in `build/sign.log`.
 
-Check the server after changes with `node test/protocol.test.js` (Node 22+).
+After changes, check the server with `node test/protocol.test.js` and the phone page's
+touch handling with `node test/gestures.test.js` (Node 22+). Neither needs the app or a phone.
 
 ## Troubleshooting
 
