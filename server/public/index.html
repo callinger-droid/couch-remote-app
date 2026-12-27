@@ -165,6 +165,8 @@
       <span>Two fingers to scroll</span>
       <span>Two-finger tap to right-click</span>
       <span>Double-tap, then slide to drag</span>
+      <span>Pinch to zoom</span>
+      <span>Three fingers: swipe sideways for Spaces, up for Mission Control</span>
     </div>
   </div>
 
@@ -208,6 +210,7 @@
     <div class="row"><label for="setScroll">Scroll speed</label><input id="setScroll" type="range" min="0.4" max="3" step="0.1"></div>
     <div class="row"><span>Natural scrolling</span><button class="switch" id="setNatural" aria-label="Natural scrolling"></button></div>
     <div class="row"><span>Tap to click</span><button class="switch" id="setTap" aria-label="Tap to click"></button></div>
+    <div class="row"><span>Pinch and three-finger swipes</span><button class="switch" id="setGestures" aria-label="Pinch and three-finger swipes"></button></div>
     <div class="row"><span>Keep phone screen on</span><button class="switch" id="setAwake" aria-label="Keep phone screen on"></button></div>
     <button class="link" id="forget">Unpair this phone</button>
   </div>
@@ -251,6 +254,7 @@
     natural: store.get('natural', true),
     tap: store.get('tap', true),
     awake: store.get('awake', true),
+    gestures: store.get('gestures', true),
   };
 
   // ---------- this phone's identity ----------
@@ -391,6 +395,13 @@
   const pts = new Map();     // touch id -> last position
   let G = null;              // the gesture in progress
   let lastTapAt = -1e9;      // when the last single tap ended
+  const HINTS = 2;           // raise this when the hint text changes, so it is shown once more
+
+  // Distance between the two fingers on the pad.
+  function spread(e) {
+    const a = e.targetTouches[0], b = e.targetTouches[1];
+    return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+  }
 
   function ripple(x, y, right) {
     const r = pad.getBoundingClientRect();
@@ -438,13 +449,16 @@
         t0: e.timeStamp, lastT: e.timeStamp, max: n, moved: false, travel: 0, drag: false,
         scrolled: -1e9, vx: 0, vy: 0,      // last scroll time and smoothed scroll speed
         speed: 0,                          // smoothed pointer speed
+        mode: '',                          // what several fingers turned out to be doing: scroll, pinch or swipe
+        cx: 0, cy: 0, gap0: 0, gapRef: 0,  // how far they have moved together; finger gap at the start / last zoom step
         armed: n === 1 && e.timeStamp - lastTapAt < 320,   // second touch right after a tap = drag
         x: e.changedTouches[0].clientX, y: e.changedTouches[0].clientY,
       };
     } else {
-      G.max = Math.max(G.max, n);
+      if (n > G.max) { G.max = n; G.cx = G.cy = 0; }     // another finger joined: measure from here
     }
-    if (!store.get('hinted', false)) { $('#hint').classList.add('gone'); store.set('hinted', true); }
+    if (n === 2) G.gap0 = spread(e);
+    if (store.get('hinted', 0) !== HINTS) { $('#hint').classList.add('gone'); store.set('hinted', HINTS); }
     wake();
   }, { passive: false });
 
@@ -482,12 +496,29 @@
       const gain = cfg.speed * (0.6 + 1.3 * Math.min(G.speed, 2.4));
       mx += dx * gain; my += dy * gain;
       queue();
-    } else if (n === 2) {
+    } else if (n === 2 && (G.max === 2 || G.mode === 'scroll')) {
       dx /= 2; dy /= 2;
-      if (!G.moved) {
-        G.travel += Math.hypot(dx, dy);
-        if (G.travel < 6) return;
+      const gap = spread(e);
+      if (!G.mode) {
+        // Two fingers moving together are scrolling; moving apart or together is a pinch.
+        G.cx += dx; G.cy += dy;
+        const together = Math.hypot(G.cx, G.cy);
+        const apart = Math.abs(gap - G.gap0);
+        const pinchLike = cfg.gestures && apart > together * 1.2;
+        if (pinchLike && apart >= 24) { G.mode = 'pinch'; G.gapRef = G.gap0; }
+        else if (!pinchLike && together >= 6) G.mode = 'scroll';
+        else { if (together >= 6 || apart >= 12) G.moved = true; return; }   // too early to tell
         G.moved = true;
+      }
+      if (G.mode === 'pinch') {
+        // The Mac has no public way to receive a real pinch, so each step of the pinch
+        // presses the usual zoom shortcut: Cmd and = to zoom in, Cmd and - to zoom out.
+        const ratio = gap / G.gapRef;
+        if (ratio > 1.25 || ratio < 0.8) {
+          send({ t: 'k', code: ratio > 1 ? 24 : 27, mods: ['cmd'] });
+          G.gapRef = gap;
+        }
+        return;
       }
       const k = cfg.scroll * 1.6 * (cfg.natural ? 1 : -1);
       sx += dx * k; sy += dy * k;
@@ -497,6 +528,20 @@
       G.vx += w * (dx * k / dt - G.vx);
       G.vy += w * (dy * k / dt - G.vy);
       G.scrolled = e.timeStamp;
+    } else if (n === 3 && cfg.gestures && !G.mode) {
+      // Three fingers: one action per swipe, using the Mac's own keyboard shortcuts.
+      G.cx += dx / 3; G.cy += dy / 3;
+      const far = Math.hypot(G.cx, G.cy);
+      if (far > 8) G.moved = true;
+      if (far < 50) return;
+      G.mode = 'swipe';
+      if (Math.abs(G.cx) > Math.abs(G.cy)) {
+        send({ t: 'k', code: G.cx < 0 ? 124 : 123, mods: ['ctrl'] });   // next / previous Space
+      } else if (G.cy < 0) {
+        send({ t: 'app', name: 'mission' });                            // Mission Control
+      } else {
+        send({ t: 'k', code: 125, mods: ['ctrl'] });                    // this app's windows
+      }
     }
   }, { passive: false });
 
@@ -674,6 +719,7 @@
   bindRange('#setScroll', 'scroll');
   bindSwitch('#setNatural', 'natural');
   bindSwitch('#setTap', 'tap');
+  bindSwitch('#setGestures', 'gestures');
   bindSwitch('#setAwake', 'awake', () => { if (cfg.awake) wake(); else if (lock) { lock.release().catch(() => {}); lock = null; } });
   $('#forget').addEventListener('click', () => {
     dev = newIdentity();           // the Mac will ask to allow this phone again
@@ -712,7 +758,7 @@
     wake();
   });
 
-  if (store.get('hinted', false)) $('#hint').classList.add('gone');
+  if (store.get('hinted', 0) === HINTS) $('#hint').classList.add('gone');
   connect();
 })();
 </script>

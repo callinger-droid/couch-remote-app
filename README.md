@@ -38,6 +38,24 @@ Drag `Couch Remote.app` to Applications or the Dock if you like. It's self-conta
 
 Both devices need to be on the same Wi-Fi (or the Mac on the phone's hotspot).
 
+## Trackpad gestures
+
+| On the phone | On the Mac |
+| --- | --- |
+| Slide one finger | Move the pointer (slow is fine, fast travels further) |
+| Tap | Click |
+| Two-finger tap | Right-click |
+| Double-tap, then slide | Drag |
+| Slide two fingers | Scroll; a flick keeps coasting, touch the pad to stop it |
+| Pinch | Zoom in or out, one step at a time (presses Cmd = or Cmd -) |
+| Three-finger swipe left or right | Next or previous Space or full-screen app (presses Ctrl and an arrow) |
+| Three-finger swipe up | Mission Control |
+| Three-finger swipe down | The current app's windows (presses Ctrl and Down) |
+
+Pinch and the three-finger swipes can be switched off in the phone's Settings tab.
+The swipes rely on the Mac's standard shortcuts under
+System Settings > Keyboard > Keyboard Shortcuts > Mission Control; if you have changed those, the swipes follow suit or stop working.
+
 ## Menu bar
 
 | Item | What it does |

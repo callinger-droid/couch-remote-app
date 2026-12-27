@@ -214,5 +214,67 @@ const sum = (list, key) => list.reduce((a, m) => a + m[key], 0);
   ok('no coasting when the fingers stopped first', p.sent('s').length === 0);
 }
 
+// ---------- pinch and three-finger swipes ----------
+{
+  const keys = (p) => p.sent('k').map((m) => m.mods.join('+') + '+' + m.code).join(' ');
+  const pinch = (p, step, steps) => {             // fingers 1 and 2 move apart (or together) along x
+    let a = 140, b = 220;
+    p.touch(1, a, 300); p.touch(2, b, 300);
+    for (let i = 0; i < steps; i++) { p.world.now += 16; a -= step; b += step; p.move({ 1: [a, 300], 2: [b, 300] }); p.frame(); }
+    p.lift(1); p.lift(2);
+  };
+
+  let p = page();
+  pinch(p, 4, 20);
+  ok('pinching out zooms in (Cmd and =)', p.sent('k').length >= 2 && p.sent('k').every((m) => m.code === 24 && m.mods.join() === 'cmd'), keys(p));
+  ok('a pinch does not scroll or click', p.sent('s').length === 0 && p.sent('c').length === 0);
+  p.wait(300);
+  ok('a pinch does not coast', p.sent('s').length === 0);
+
+  p = page();
+  pinch(p, -2, 15);
+  ok('pinching in zooms out (Cmd and -)', p.sent('k').length >= 1 && p.sent('k').every((m) => m.code === 27 && m.mods.join() === 'cmd'), keys(p));
+
+  p = page();
+  p.touch(1, 140, 300); p.touch(2, 220, 300);
+  for (let i = 1; i <= 25; i++) { p.world.now += 16; p.move({ 2: [220 + i * 4, 300] }); p.frame(); }   // thumb still, finger moves
+  p.lift(1); p.lift(2);
+  ok('a one-sided pinch is still a pinch', p.sent('k').length >= 1 && p.sent('s').length === 0, keys(p) + ' scrolls ' + p.sent('s').length);
+
+  p = page();
+  p.touch(1, 140, 300); p.touch(2, 220, 300);
+  for (let i = 1; i <= 25; i++) { p.world.now += 16; p.move({ 1: [140, 300 - i * 8], 2: [220 + i, 300 - i * 8] }); p.frame(); }   // fingers drift apart a little
+  p.lift(1); p.lift(2);
+  ok('scrolling with fingers drifting apart is still a scroll', p.sent('k').length === 0 && sum(p.sent('s'), 'dy') < -100, keys(p));
+
+  const swipe = (dx, dy, saved) => {
+    const q = page(saved);
+    q.touch(1, 120, 300); q.touch(2, 180, 300); q.touch(3, 240, 300);
+    q.slide([1, 2, 3], dx, dy, 12);
+    q.lift(1); q.lift(2); q.lift(3);
+    q.wait(300);
+    return q;
+  };
+  p = swipe(-10, 0);
+  ok('three-finger swipe left goes to the next Space, once', keys(p) === 'ctrl+124' && p.world.sent.length === 1, JSON.stringify(p.world.sent));
+  p = swipe(10, 0);
+  ok('three-finger swipe right goes to the previous Space', keys(p) === 'ctrl+123' && p.world.sent.length === 1, JSON.stringify(p.world.sent));
+  p = swipe(0, -10);
+  ok('three-finger swipe up opens Mission Control', p.sent('app').length === 1 && p.sent('app')[0].name === 'mission' && p.world.sent.length === 1, JSON.stringify(p.world.sent));
+  p = swipe(0, 10);
+  ok('three-finger swipe down shows the app\'s windows', keys(p) === 'ctrl+125' && p.world.sent.length === 1, JSON.stringify(p.world.sent));
+
+  p = swipe(-10, 0, { gestures: false });
+  ok('with gestures switched off, three fingers do nothing', p.world.sent.length === 0, JSON.stringify(p.world.sent));
+  p = page({ gestures: false });
+  pinch(p, 4, 20);
+  ok('with gestures switched off, a pinch sends no zoom keys', p.sent('k').length === 0, keys(p));
+
+  p = page();
+  p.touch(1, 120, 300); p.touch(2, 180, 300); p.touch(3, 240, 300); p.world.now += 60;
+  p.lift(1); p.lift(2); p.lift(3);
+  ok('a three-finger tap does nothing', p.world.sent.length === 0, JSON.stringify(p.world.sent));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
