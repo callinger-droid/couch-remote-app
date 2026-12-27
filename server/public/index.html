@@ -146,9 +146,52 @@
   #pairBtn { display: none; height: 48px; padding: 0 26px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
   #pairBtn.show { display: block; }
 
-  @media (orientation: landscape) and (max-height: 500px) {
+  /* Home Screen app on an iPhone: the page is made as tall as the whole screen (see fit() below) */
+  html.tall { position: relative; height: calc(100% + env(safe-area-inset-top)); }
+  html.tall body, html.tall #app { position: absolute; }
+  /* invisible ruler: the full screen height and the status bar height */
+  #ruler { position: fixed; top: 0; left: 0; width: 0; height: 100vh; padding-top: env(safe-area-inset-top); visibility: hidden; pointer-events: none; }
+
+  /* Phone on its side: there isn't the height to stack everything, so an open panel
+     sits beside the trackpad instead of under it. */
+  @media (orientation: landscape) and (max-height: 520px) {
     #mouse .key { height: 44px; }
     #hint { font-size: 12.5px; gap: 3px; }
+    #tabs .key { height: 38px; }
+
+    /* rows: status, banner, trackpad, mouse buttons, tabs; the panel takes the right half of rows 3-4 */
+    #app:is(.kb-open, .remote-open, .settings-open) {
+      display: grid; column-gap: var(--gap); row-gap: 0;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    }
+    #app:is(.kb-open, .remote-open, .settings-open) > :is(#banner, #pad, #keys, #remote, #settings, #mouse, #tabs) { margin-top: var(--gap); }
+    #app:is(.kb-open, .remote-open, .settings-open) > :is(#status, #banner, #tabs) { grid-column: 1 / -1; }
+    #app:is(.kb-open, .remote-open, .settings-open) > #status { grid-row: 1; }
+    #app:is(.kb-open, .remote-open, .settings-open) > #banner { grid-row: 2; }
+    #app:is(.kb-open, .remote-open, .settings-open) > #pad { grid-area: 3 / 1 / 4 / 2; min-height: 0; }
+    #app:is(.kb-open, .remote-open, .settings-open) > #mouse { grid-area: 4 / 1 / 5 / 2; }
+    #app:is(.kb-open, .remote-open, .settings-open) > :is(#keys, #remote, #settings) { grid-area: 3 / 2 / 5 / 3; min-height: 0; }
+    #app:is(.kb-open, .remote-open, .settings-open) > #tabs { grid-row: 5; }
+    /* Typing: the phone keyboard leaves only a strip at the top of the screen, and iOS can report
+       more room than there is. So the trackpad and key strip share a fixed-height row at the very
+       top, with the tabs under it; the status line makes way. */
+    #app.kb-open { grid-template-rows: auto auto minmax(0, 92px) auto auto; align-content: start; }
+    #app.kb-open > #status { display: none; }
+    #app.kb-open > #pad { grid-row: 3 / 5; }      /* no mouse buttons under it while typing */
+    #app.kb-open > :is(#pad, #keys) { margin-top: 0; }
+
+    /* the remote's buttons share whatever height there is */
+    #remote { grid-template-rows: repeat(2, minmax(0, 1fr)) 2px repeat(3, minmax(0, 1fr)); }
+    #remote .key { height: auto; min-height: 0; }
+    /* settings scroll inside their half */
+    #settings { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+    #settings > * { flex: none; }
+    /* the key strip: two rows sharing that height */
+    #keys { grid-auto-rows: minmax(0, 1fr); }
+    #keys .key { height: auto; min-height: 0; }
+    /* with even less room than that, the tabs go too (the keyboard's own Done button closes it) */
+    #app.kb-open.tight > #tabs { display: none; }
   }
 </style>
 </head>
@@ -229,6 +272,8 @@
 
   <textarea id="kb" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter" aria-label="Type to send keys to the Mac"></textarea>
 </div>
+
+<div id="ruler"></div>
 
 <div id="pairScreen">
   <h1 id="pairTitle">Couch Remote</h1>
@@ -757,11 +802,31 @@
     } catch { lock = null; }
   }
 
-  // ---------- layout: stay above the phone keyboard ----------
+  // ---------- layout: fill the screen, stay above the phone keyboard ----------
   const vv = window.visualViewport;
+  const standalone = navigator.standalone === true ||
+    Boolean(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  let lastH = 0;
   function fit() {
-    app.style.height = (vv ? vv.height : window.innerHeight) + 'px';
+    let h = vv ? vv.height : window.innerHeight;
+    // Turning the phone with the keyboard up can make iOS report no height at all; keep the last one.
+    if (h < 40 && lastH) h = lastH;
+    // Opened from the Home Screen, an iPhone draws the page under its status bar but reports a
+    // height that leaves the status bar out, which left a blank strip below the tabs. When the
+    // height is short by exactly the status bar (and the keyboard is away), use the whole screen.
+    if (standalone && window.getComputedStyle && h >= window.innerHeight - 1) {
+      const ruler = $('#ruler');
+      const screenH = ruler.offsetHeight || 0;
+      const bar = parseFloat(window.getComputedStyle(ruler).paddingTop) || 0;
+      if (bar > 0 && Math.abs(screenH - h - bar) < 2) {
+        h = screenH;
+        document.documentElement.classList.add('tall');     // nothing past the reported height is drawn otherwise
+      }
+    }
+    lastH = h;
+    app.style.height = h + 'px';
     app.style.top = (vv ? vv.offsetTop : 0) + 'px';
+    app.classList.toggle('tight', h < 160);      // see the landscape rules in the style sheet
     if (window.scrollY) window.scrollTo(0, 0);
   }
   if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
