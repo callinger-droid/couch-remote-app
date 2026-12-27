@@ -24,6 +24,8 @@ Then, one time only:
   System Settings > Privacy & Security > Accessibility.
 - **Your phone:** the app shows a QR code. Scan it with the phone's camera, click **Allow** on the Mac,
   then on the phone tap Share > Add to Home Screen.
+  The first time you open the Home Screen icon the Mac may ask you to allow the phone once more:
+  on an iPhone the icon keeps its own storage, separate from Safari's, so it looks like a new phone.
 
 Drag `Couch Remote.app` to Applications or the Dock if you like. It's self-contained.
 
@@ -35,6 +37,9 @@ Drag `Couch Remote.app` to Applications or the Dock if you like. It's self-conta
 - Tick **Open at Login** in the menu and it is already running whenever you sit down.
   Put the app where it will stay (Applications, say) before ticking it.
 - If the Mac's display has gone to sleep, touching the trackpad on the phone wakes it.
+  If the Mac itself is asleep, the phone can't reach it.
+- If the connection drops (Wi-Fi blip, phone locked, Mac restarted the server), the phone notices
+  within a few seconds and reconnects by itself. Any mouse button it was holding is released.
 
 Both devices need to be on the same Wi-Fi (or the Mac on the phone's hotspot).
 
@@ -63,7 +68,7 @@ System Settings > Keyboard > Keyboard Shortcuts > Mission Control; if you have c
 
 | Item | What it does |
 | --- | --- |
-| Status line | On, phone connected, or what's wrong |
+| Status line | On, phone connected, or what's wrong ("Restarting…" means the server stopped and is being started again) |
 | Connect a Phone… | QR code and address for a new phone |
 | Copy Phone Address | Copies the address to paste or send |
 | Open Accessibility Settings… | Jumps to the permission screen |
@@ -87,6 +92,9 @@ The Mac stores only a hash of the secret, in `~/Library/Application Support/Couc
 | Connection rules, port | `server/server.js` | run Build.command |
 | Menu bar, prompts, how events are posted | `app/main.swift` | run Build.command |
 
+After a change to the phone page, close Couch Remote on the phone (swipe it away in the app switcher)
+and open it again. A page that is already open reconnects to the rebuilt app but keeps running the old code.
+
 None of these need a new Accessibility approval. Build.command signs the app with a certificate
 it makes on this Mac the first time it runs, and macOS ties the permission to that certificate
 rather than to one exact build. (The first build after signing was added asks once more.)
@@ -99,12 +107,36 @@ then need Accessibility approved again; the reason is in `build/sign.log`.
 
 After changes, check the server with `node test/protocol.test.js` and the phone page's
 touch handling with `node test/gestures.test.js` (Node 22+). Neither needs the app or a phone.
+The touch test uses simulated fingers, so it catches broken logic but says nothing about how the
+pointer feels. Try changes to pointer or scroll feel on a real phone before keeping them, and prefer
+a setting on the phone (like Pointer acceleration) whose starting value leaves things as they were.
+
+## Pointer timing in the log
+
+Every 300 pointer moves, one line like this goes into the server log:
+
+    pointer timing: finger reported every 16.7 ms (95% within 17); moves sent every 16.9 ms (95% within 17);
+    arrived every 16.4 ms (95% within 20, longest 49, 1% over 25); 300 moves
+
+| Part | Meaning | Healthy |
+| --- | --- | --- |
+| finger reported | how often the phone told the page where your finger was | about 16.7 ms (60 times a second) |
+| moves sent | how often the page sent pointer moves | the same as "finger reported" |
+| arrived | how evenly the moves reached the Mac over Wi-Fi | average near 17 ms, a few percent over 25 |
+
+An iPhone reports touches to a web page about 60 times a second, so that is the most often the pointer
+can be updated. A high "over 25" figure or long "longest" gaps point at the Wi-Fi, not at the app.
 
 ## Troubleshooting
 
 - **Build failed:** the compiler messages are in `build/build.log`.
 - **Pointer doesn't move:** check Accessibility is on for Couch Remote. If it is, turn it off and on, then quit and reopen the app.
+- **Pointer or scrolling feels off:** the phone's Settings tab has Pointer speed, Pointer acceleration,
+  Scroll speed and a switch for pinch and three-finger swipes.
+- **Phone shows "Not connected. Retrying…":** it keeps trying by itself. Check the app is open on the Mac and both are on the same Wi-Fi.
+- **Menu says "Server keeps stopping. Trying again…":** the app keeps restarting it, less often each time. The reason is in the server log.
 - **macOS asks about the local network or incoming connections:** choose Allow, otherwise the phone can't reach the Mac.
 - **Phone can't load the page:** is the app open (icon in the menu bar)? Same Wi-Fi? Try the numbered address from Connect a Phone.
 - **"Port 8766 is in use":** the app is already running, or something else has the port.
-- **Server log:** `~/Library/Application Support/Couch Remote/server.log`
+- **Server log:** `~/Library/Application Support/Couch Remote/server.log`. It is kept across restarts;
+  past about 1 MB it is renamed `server.log.old` and a new one is started.
