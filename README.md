@@ -32,6 +32,9 @@ Drag `Couch Remote.app` to Applications or the Dock if you like. It's self-conta
 - Open **Couch Remote** on the Mac. A pointer icon appears in the menu bar.
 - Tap the Home Screen icon on your phone. It connects by itself.
 - Quit from the menu bar icon to turn it off.
+- Tick **Open at Login** in the menu and it is already running whenever you sit down.
+  Put the app where it will stay (Applications, say) before ticking it.
+- If the Mac's display has gone to sleep, touching the trackpad on the phone wakes it.
 
 Both devices need to be on the same Wi-Fi (or the Mac on the phone's hotspot).
 
@@ -43,6 +46,7 @@ Both devices need to be on the same Wi-Fi (or the Mac on the phone's hotspot).
 | Connect a Phone… | QR code and address for a new phone |
 | Copy Phone Address | Copies the address to paste or send |
 | Open Accessibility Settings… | Jumps to the permission screen |
+| Open at Login | Starts Couch Remote whenever you log in to the Mac |
 | Forget All Phones… | Every phone must be allowed again |
 | Quit Couch Remote | Turns it off |
 

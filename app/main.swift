@@ -15,6 +15,8 @@ import ApplicationServices
 import CoreGraphics
 import CoreImage
 import Foundation
+import IOKit.pwr_mgt
+import ServiceManagement
 
 // MARK: - Posting mouse, keyboard and media events
 
@@ -26,6 +28,18 @@ final class Remote {
     var clickCount = [Int: Int64]()
     var remX = 0.0, remY = 0.0              // sub-pixel pointer remainder
     var sremX = 0.0, sremY = 0.0            // sub-pixel scroll remainder
+    var activityID: IOPMAssertionID = 0
+    var lastActivity: TimeInterval = -10
+
+    /// Tells macOS that someone is using the Mac. Events made by an app don't reliably count
+    /// as that, so this is what lets the phone wake a sleeping display and hold off the screen saver.
+    func noteActivity() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastActivity < 2 { return }
+        lastActivity = now
+        _ = IOPMAssertionDeclareUserActivity("Couch Remote input" as CFString,
+                                             kIOPMUserActiveLocal, &activityID)
+    }
 
     func cursor() -> CGPoint {
         return CGEvent(source: nil)?.location ?? CGPoint.zero
@@ -215,6 +229,7 @@ final class Remote {
         case "release": releaseAll()
         default: return false
         }
+        if t != "release" { noteActivity() }
         return true
     }
 }
@@ -269,6 +284,7 @@ final class Controller: NSObject {
     let menu = NSMenu()
     let statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
     let addressLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    let loginItem = NSMenuItem(title: "Open at Login", action: nil, keyEquivalent: "")
     var statusItem: NSStatusItem?
     var timer: Timer?
 
@@ -333,6 +349,13 @@ final class Controller: NSObject {
         addItem("Connect a Phone…", #selector(showConnect(_:)))
         addItem("Copy Phone Address", #selector(copyAddress(_:)))
         addItem("Open Accessibility Settings…", #selector(openAccessibility(_:)))
+        if #available(macOS 13.0, *) {
+            loginItem.target = self
+            loginItem.action = #selector(toggleLogin(_:))
+            menu.addItem(loginItem)
+            menu.delegate = self
+            updateLoginItem()
+        }
         menu.addItem(NSMenuItem.separator())
         addItem("Forget All Phones…", #selector(forgetPhones(_:)))
         menu.addItem(NSMenuItem.separator())
@@ -648,6 +671,32 @@ final class Controller: NSObject {
         }
     }
 
+    // Open at Login: macOS keeps the setting (System Settings > General > Login Items shows it too).
+    func updateLoginItem() {
+        if #available(macOS 13.0, *) {
+            loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        }
+    }
+
+    @objc func toggleLogin(_ sender: Any?) {
+        guard #available(macOS 13.0, *) else { return }
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+            } else {
+                try service.register()
+            }
+        } catch {
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Couldn't change Open at Login"
+            alert.informativeText = "You can add or remove Couch Remote yourself under System Settings > General > Login Items.\n\n\(error.localizedDescription)"
+            alert.runModal()
+        }
+        updateLoginItem()
+    }
+
     @objc func forgetPhones(_ sender: Any?) {
         NSApplication.shared.activate(ignoringOtherApps: true)
         let alert = NSAlert()
@@ -668,6 +717,12 @@ final class Controller: NSObject {
         quitting = true
         bridge.remote.releaseAll()
         process?.terminate()
+    }
+}
+
+extension Controller: NSMenuDelegate {
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        updateLoginItem()      // it may have been changed in System Settings
     }
 }
 
