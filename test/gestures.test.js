@@ -111,6 +111,7 @@ function page(saved = {}) {
       }
     },
     sent: (t) => world.sent.filter((m) => m.t === t),
+    el: get,
     clear() { world.sent.length = 0; },
   };
 }
@@ -272,6 +273,46 @@ const sum = (list, key) => list.reduce((a, m) => a + m[key], 0);
   p.touch(1, 120, 300); p.touch(2, 180, 300); p.touch(3, 240, 300); p.world.now += 60;
   p.lift(1); p.lift(2); p.lift(3);
   ok('a three-finger tap does nothing', p.world.sent.length === 0, JSON.stringify(p.world.sent));
+}
+
+// ---------- the Remote tab's button sets ----------
+{
+  // The stand-in browser has no real buttons, so the sets are read straight from the page.
+  const sets = {};
+  for (const m of html.matchAll(/<div class="set" data-set="(\w+)">([\s\S]*?)\n    <\/div>/g)) {
+    sets[m[1]] = [...m[2].matchAll(/<button class="key[^"]*"([^>]*)>/g)].map((b) => {
+      const attr = (name) => (b[1].match(new RegExp(' data-' + name + '="([^"]*)"')) || [])[1];
+      return { key: attr('key'), mods: attr('mods'), media: attr('media'), app: attr('app') };
+    });
+  }
+  const names = Object.keys(sets);
+  ok('the Remote tab has Media, Stremio and Slides sets', names.join(',') === 'media,stremio,slides', names.join(','));
+  ok('each set has a button in the picker', names.every((n) => html.includes(`data-mode="${n}"`)));
+
+  const MODS = ['cmd', 'opt', 'ctrl', 'shift', 'fn'], MEDIA = ['play', 'next', 'prev', 'volup', 'voldown', 'mute'];
+  const bad = [];
+  for (const [name, buttons] of Object.entries(sets)) {
+    for (const b of buttons) {
+      const one = [b.key, b.media, b.app].filter((v) => v !== undefined).length === 1;
+      const keyOk = b.key === undefined || (/^\d+$/.test(b.key) && Number(b.key) <= 255);
+      const modsOk = b.mods === undefined || (b.key !== undefined && b.mods.split(',').every((m) => MODS.includes(m)));
+      const mediaOk = b.media === undefined || MEDIA.includes(b.media);
+      const appOk = b.app === undefined || ['mission', 'stremio'].includes(b.app);
+      if (!(one && keyOk && modsOk && mediaOk && appOk)) bad.push(name + ':' + JSON.stringify(b));
+    }
+  }
+  ok('every remote button sends something the Mac accepts', bad.length === 0, bad.join(' '));
+
+  const has = (set, key, mods) => (sets[set] || []).some((b) => b.key === String(key) && (b.mods || '') === (mods || ''));
+  ok('Stremio: full screen is a plain F, play is Space, next episode is Shift+N',
+    has('stremio', 3) && has('stremio', 49) && has('stremio', 45, 'shift'));
+  ok('Stremio: has a button that opens Stremio', (sets.stremio || []).some((b) => b.app === 'stremio'));
+  ok('Media: full screen is still Ctrl+Cmd+F', has('media', 3, 'ctrl,cmd'));
+  ok('Slides: plain arrows for previous and next', has('slides', 123) && has('slides', 124));
+
+  ok('the Remote tab starts on Media', page().el('#remote').dataset.mode === 'media');
+  ok('the last chosen set is remembered', page({ remote: 'stremio' }).el('#remote').dataset.mode === 'stremio');
+  ok('an unknown saved set falls back to Media', page({ remote: 'nope' }).el('#remote').dataset.mode === 'media');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

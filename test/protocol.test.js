@@ -13,6 +13,10 @@ if (typeof WebSocket === 'undefined') { console.log('This test needs Node 22 or 
 
 const PORT = 18766;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'couch-test-'));
+// Stands in for /usr/bin/open, so a test never opens a real app: it notes what it was asked to open.
+const opened = path.join(dataDir, 'opened.txt');
+const fakeOpen = path.join(dataDir, 'open');
+fs.writeFileSync(fakeOpen, `#!/bin/sh\necho "$@" >> "${opened}"\n`, { mode: 0o755 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (cond ? '' : '  ' + extra)); };
@@ -22,7 +26,7 @@ function startServer() {
   fromServer = [];
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'server.js')], {
     // Short timeouts so the "gone quiet" checks below don't take long.
-    env: { ...process.env, PORT: String(PORT), COUCH_DATA_DIR: dataDir, COUCH_HELLO_MS: '1500', COUCH_IDLE_MS: '1500' },
+    env: { ...process.env, PORT: String(PORT), COUCH_DATA_DIR: dataDir, COUCH_HELLO_MS: '1500', COUCH_IDLE_MS: '1500', COUCH_OPEN: fakeOpen },
     stdio: ['pipe', 'pipe', 'ignore'],
   });
   let buf = '';
@@ -206,6 +210,14 @@ const identity = () => ({ id: crypto.randomBytes(16).toString('hex'), key: crypt
   g.say({ t: 'd', b: 0 });
   await sleep(100);
   ok('approved phone is in', g.msgs.some((m) => m.t === 'ok') && last('status').clients === 1);
+
+  // Buttons that open an app: only the apps on the server's own list.
+  if (process.platform === 'darwin') {
+    for (const name of ['stremio', 'Terminal', '__proto__', 7, 'mission']) g.say({ t: 'app', name });
+    await sleep(400);
+    const lines = fs.existsSync(opened) ? fs.readFileSync(opened, 'utf8').trim().split('\n').sort() : [];
+    ok('the phone can open Stremio and Mission Control, and nothing else', lines.join('|') === '-a Mission Control|-a Stremio', lines.join('|'));
+  }
   await sleep(3000);
   ok('a phone that goes quiet is dropped and its buttons released', g.readyState === 3 && input().at(-1)?.t === 'release' && last('status').clients === 0, JSON.stringify(input().at(-1)));
 

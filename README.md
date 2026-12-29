@@ -78,6 +78,28 @@ a fast swipe travels than a slow one; turn it down for a steadier, more predicta
 The swipes rely on the Mac's standard shortcuts under
 System Settings > Keyboard > Keyboard Shortcuts > Mission Control; if you have changed those, the swipes follow suit or stop working.
 
+## Remote tab
+
+The Remote tab has three sets of buttons. Pick one with the strip at the top; the phone remembers the choice.
+Every set keeps the Mac's volume and mute keys, and the trackpad stays in use above the buttons.
+
+| Set | For | Buttons |
+| --- | --- | --- |
+| Media | Most apps | Previous, play/pause, next, seek with the arrow keys, Space, Esc, Full screen (Ctrl Cmd F), Back, Mission Control, Switch app, Spotlight |
+| Stremio | The Stremio 5 player | Seek, play/pause, Full screen, subtitles on/off, subtitles menu, audio menu, info, next episode, Exit, Back, Search, Open Stremio |
+| Slides | Keynote, PowerPoint, Google Slides | Previous and Next slide, Start, End show, Black screen, Switch app, Mission Control |
+
+- **Stremio** presses Stremio's own shortcuts (F for full screen, Space, C, S, A, I, Shift N, Esc, Backspace, 0).
+  They are listed in Stremio under Settings > Shortcuts. Stremio ignores them while its search box has the cursor.
+  Open Stremio starts the app, or brings it to the front if it is already open.
+- **Slides:** Start Keynote presses Option Cmd P. Start PowerPoint presses Cmd Shift Return, which also starts
+  Google Slides from the first slide. Previous and Next are the arrow keys, and Black screen is B.
+
+To add a set of your own, copy one of the `<div class="set">` blocks in `server/public/index.html`,
+give it a button in the `#modes` strip, and add its name to `MODES` in the script.
+A button that opens an app needs `data-app` on the button and the app's name in `APPS` in `server/server.js`;
+the server opens only the apps on that list.
+
 ## Menu bar
 
 | Item | What it does |

@@ -106,6 +106,16 @@
   #remote { display: none; flex: none; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   #app.remote-open #remote { display: grid; }
   #remote .sep { grid-column: 1 / -1; height: 2px; }
+  /* one set of buttons per use (see setMode below); only the chosen set takes part in the grid */
+  #remote .set { display: none; }
+  #remote .set.show { display: contents; }
+  #modes { grid-column: 1 / -1; display: flex; gap: 3px; padding: 3px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); }
+  #modes .key { flex: 1; height: 30px; border-radius: 9px; background: transparent; color: var(--dim); font-size: 13px; }
+  #modes .key.on { background: var(--raised); color: var(--text); }
+  /* the slide clicker's Previous and Next are two rows tall, Next two columns wide */
+  #remote .tall { grid-row: span 2; height: auto; min-height: 98px; font-size: 16px; }
+  #remote .wide { grid-column: span 2; }
+  #remote .full { grid-column: 1 / -1; }
 
   /* settings panel */
   #settings { display: none; flex: none; flex-direction: column; gap: 4px; padding: 6px 14px 10px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); }
@@ -182,8 +192,9 @@
     #app.kb-open > :is(#pad, #keys) { margin-top: 0; }
 
     /* the remote's buttons share whatever height there is */
-    #remote { grid-template-rows: repeat(2, minmax(0, 1fr)) 2px repeat(3, minmax(0, 1fr)); }
+    #remote { grid-template-rows: auto repeat(2, minmax(0, 1fr)) 2px repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
     #remote .key { height: auto; min-height: 0; }
+    #modes .key { height: 26px; }
     /* settings scroll inside their half */
     #settings { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
     #settings > * { flex: none; }
@@ -230,22 +241,68 @@
   </div>
 
   <div id="remote">
-    <button class="key" data-media="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5.5v13L9.5 12z"/></svg></button>
-    <button class="key" data-media="play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M4 5.5v13L13 12zM15 5h2.2v14H15zM19 5h2.2v14H19z"/></svg></button>
-    <button class="key" data-media="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5.5v13L14.5 12z"/></svg></button>
-    <button class="key" data-media="voldown" data-repeat aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM16 11h5v2h-5z"/></svg></button>
-    <button class="key" data-media="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM15.3 9.4l1.4-1.4 2.3 2.3L21.3 8l1.4 1.4-2.3 2.3 2.3 2.3-1.4 1.4-2.3-2.3-2.3 2.3-1.4-1.4 2.3-2.3z"/></svg></button>
-    <button class="key" data-media="volup" data-repeat aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM17.5 8.5h2V11H22v2h-2.5v2.5h-2V13H15v-2h2.5z"/></svg></button>
-    <div class="sep"></div>
-    <button class="key" data-key="123" data-repeat>&larr; <small>seek</small></button>
-    <button class="key" data-key="49">Space</button>
-    <button class="key" data-key="124" data-repeat><small>seek</small> &rarr;</button>
-    <button class="key" data-key="53">Esc</button>
-    <button class="key" data-key="3" data-mods="ctrl,cmd">Full screen</button>
-    <button class="key" data-key="33" data-mods="cmd">Back</button>
-    <button class="key" data-app="mission">Mission Ctrl</button>
-    <button class="key" data-key="48" data-mods="cmd">Switch app</button>
-    <button class="key" data-key="49" data-mods="cmd">Spotlight</button>
+    <div id="modes">
+      <button class="key" data-mode="media">Media</button>
+      <button class="key" data-mode="stremio">Stremio</button>
+      <button class="key" data-mode="slides">Slides</button>
+    </div>
+
+    <!-- Media: the Mac's media keys and the shortcuts most apps share -->
+    <div class="set" data-set="media">
+      <button class="key" data-media="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5.5v13L9.5 12z"/></svg></button>
+      <button class="key" data-media="play" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M4 5.5v13L13 12zM15 5h2.2v14H15zM19 5h2.2v14H19z"/></svg></button>
+      <button class="key" data-media="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5.5v13L14.5 12z"/></svg></button>
+      <button class="key" data-media="voldown" data-repeat aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM16 11h5v2h-5z"/></svg></button>
+      <button class="key" data-media="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM15.3 9.4l1.4-1.4 2.3 2.3L21.3 8l1.4 1.4-2.3 2.3 2.3 2.3-1.4 1.4-2.3-2.3-2.3 2.3-1.4-1.4 2.3-2.3z"/></svg></button>
+      <button class="key" data-media="volup" data-repeat aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM17.5 8.5h2V11H22v2h-2.5v2.5h-2V13H15v-2h2.5z"/></svg></button>
+      <div class="sep"></div>
+      <button class="key" data-key="123" data-repeat>&larr; <small>seek</small></button>
+      <button class="key" data-key="49">Space</button>
+      <button class="key" data-key="124" data-repeat><small>seek</small> &rarr;</button>
+      <button class="key" data-key="53">Esc</button>
+      <button class="key" data-key="3" data-mods="ctrl,cmd">Full screen</button>
+      <button class="key" data-key="33" data-mods="cmd">Back</button>
+      <button class="key" data-app="mission">Mission Ctrl</button>
+      <button class="key" data-key="48" data-mods="cmd">Switch app</button>
+      <button class="key" data-key="49" data-mods="cmd">Spotlight</button>
+    </div>
+
+    <!-- Stremio: the player's own shortcuts (Stremio 5; its list is under Settings > Shortcuts) -->
+    <div class="set" data-set="stremio">
+      <button class="key" data-key="123" data-repeat>&larr; <small>seek</small></button>
+      <button class="key" data-key="49" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M4 5.5v13L13 12zM15 5h2.2v14H15zM19 5h2.2v14H19z"/></svg></button>
+      <button class="key" data-key="124" data-repeat><small>seek</small> &rarr;</button>
+      <button class="key" data-media="voldown" data-repeat aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM16 11h5v2h-5z"/></svg></button>
+      <button class="key" data-media="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM15.3 9.4l1.4-1.4 2.3 2.3L21.3 8l1.4 1.4-2.3 2.3 2.3 2.3-1.4 1.4-2.3-2.3-2.3 2.3-1.4-1.4 2.3-2.3z"/></svg></button>
+      <button class="key" data-media="volup" data-repeat aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM17.5 8.5h2V11H22v2h-2.5v2.5h-2V13H15v-2h2.5z"/></svg></button>
+      <div class="sep"></div>
+      <button class="key" data-key="3">Full screen</button>
+      <button class="key" data-key="8">Subs <small>on/off</small></button>
+      <button class="key" data-key="45" data-mods="shift">Next <small>episode</small></button>
+      <button class="key" data-key="1">Subs <small>menu</small></button>
+      <button class="key" data-key="0">Audio</button>
+      <button class="key" data-key="34">Info</button>
+      <button class="key" data-key="53">Exit</button>
+      <button class="key" data-key="51">Back</button>
+      <button class="key" data-key="29">Search</button>
+      <button class="key full" data-app="stremio">Open Stremio</button>
+    </div>
+
+    <!-- Slides: a clicker for Keynote, PowerPoint and Google Slides; the trackpad stays the pointer -->
+    <div class="set" data-set="slides">
+      <button class="key tall" data-key="123">&larr; Previous</button>
+      <button class="key tall wide" data-key="124">Next &rarr;</button>
+      <div class="sep"></div>
+      <button class="key" data-key="35" data-mods="opt,cmd">Start <small>Keynote</small></button>
+      <button class="key" data-key="36" data-mods="cmd,shift">Start <small>PowerPoint</small></button>
+      <button class="key" data-key="53">End show</button>
+      <button class="key" data-media="voldown" data-repeat aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM16 11h5v2h-5z"/></svg></button>
+      <button class="key" data-media="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM15.3 9.4l1.4-1.4 2.3 2.3L21.3 8l1.4 1.4-2.3 2.3 2.3 2.3-1.4 1.4-2.3-2.3-2.3 2.3-1.4-1.4 2.3-2.3z"/></svg></button>
+      <button class="key" data-media="volup" data-repeat aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L13 5v14l-5.5-4.5H4zM17.5 8.5h2V11H22v2h-2.5v2.5h-2V13H15v-2h2.5z"/></svg></button>
+      <button class="key" data-key="11">Black screen</button>
+      <button class="key" data-key="48" data-mods="cmd">Switch app</button>
+      <button class="key" data-app="mission">Mission Ctrl</button>
+    </div>
   </div>
 
   <div id="settings">
@@ -761,6 +818,22 @@
       setPanel(next);
     });
   }
+
+  // ---------- remote button sets ----------
+  // The Remote tab has one set of buttons per use: the Mac's media keys, Stremio's own
+  // shortcuts, and a slide clicker. The phone remembers which one was last chosen.
+  const MODES = ['media', 'stremio', 'slides'];
+  function setMode(name) {
+    if (!MODES.includes(name)) name = MODES[0];
+    $('#remote').dataset.mode = name;
+    document.querySelectorAll('#remote .set').forEach((el) => el.classList.toggle('show', el.dataset.set === name));
+    document.querySelectorAll('#modes .key').forEach((el) => el.classList.toggle('on', el.dataset.mode === name));
+    return name;
+  }
+  document.querySelectorAll('#modes .key').forEach((el) => {
+    press(el, () => store.set('remote', setMode(el.dataset.mode)));
+  });
+  setMode(store.get('remote', MODES[0]));
 
   // ---------- settings ----------
   function bindRange(id, key) {

@@ -23,6 +23,9 @@ const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 const MODS = new Set(['cmd', 'opt', 'ctrl', 'shift', 'fn']);
 const MEDIA = new Set(['play', 'next', 'prev', 'volup', 'voldown', 'mute']);
+// Apps a button on the phone may open, by the name the phone sends. Anything else is ignored.
+const APPS = { mission: 'Mission Control', stremio: 'Stremio' };
+const OPEN = process.env.COUCH_OPEN || '/usr/bin/open';      // the tests put a stand-in here
 const DENY_COOLDOWN_MS = 60_000;       // after "Don't Allow", that phone's address waits this long
 const MAX_DEVICES = 20;
 const MAX_CLIENTS = 8;
@@ -302,8 +305,9 @@ class Client {
         if (MEDIA.has(msg.name)) out({ t: 'media', name: msg.name });
         break;
       case 'app':
-        if (msg.name === 'mission' && process.platform === 'darwin') {
-          execFile('/usr/bin/open', ['-a', 'Mission Control'], () => {});
+        // Opens the app, or brings it to the front if it is already open.
+        if (typeof msg.name === 'string' && Object.hasOwn(APPS, msg.name) && process.platform === 'darwin') {
+          execFile(OPEN, ['-a', APPS[msg.name]], () => {});
         }
         break;
       default: break;
