@@ -3,20 +3,34 @@
 Use your phone as a trackpad, keyboard and media remote for this Mac.
 Open the app on the Mac, tap the icon on your phone, and they connect. No Terminal, no PIN.
 
-This is the app version. The original Terminal version lives in `../couch-remote` and is untouched;
-the two use different ports (this one 8766, the original 8765), so both can run.
+The phone side is a web page the Mac serves, so there is nothing to install on the phone.
+Developed and tested with an iPhone.
+
+## What you need
+
+- A Mac running macOS 12 or later (Open at Login needs macOS 13).
+- [Node.js](https://nodejs.org), which runs the small server inside the app.
+- Apple's command line tools, for the Swift compiler: `xcode-select --install`.
+
+## Before you use it: the connection is not encrypted
+
+The phone and the Mac talk over plain HTTP on your local network. Pairing decides which phones
+may control the Mac, but anyone else on the same network who can watch its traffic could read
+what you type, and could copy a paired phone's secret and use it.
+Use it on a home network you trust, not on shared or public Wi-Fi, and don't type passwords through it
+anywhere you wouldn't say them out loud.
 
 ## Build it (once)
 
-Double-click **Build.command**. It:
+Download or clone this repository, then double-click **Build.command**. It:
 
 1. compiles the menu bar app (about 30 seconds),
 2. puts `Couch Remote.app` in this folder, signs it and opens it,
-3. makes this folder a git repository with a first commit.
+3. if this folder isn't a git repository yet (you downloaded it as a ZIP), makes it one with a first commit.
 
-If macOS refuses to open Build.command, run it once from Terminal instead:
+If macOS refuses to open Build.command, run it once from Terminal instead, from this folder:
 
-    cd ~/Dev/couch-remote-app && ./Build.command
+    ./Build.command
 
 Then, one time only:
 
@@ -140,3 +154,7 @@ can be updated. A high "over 25" figure or long "longest" gaps point at the Wi-F
 - **"Port 8766 is in use":** the app is already running, or something else has the port.
 - **Server log:** `~/Library/Application Support/Couch Remote/server.log`. It is kept across restarts;
   past about 1 MB it is renamed `server.log.old` and a new one is started.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
